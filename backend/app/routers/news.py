@@ -18,6 +18,16 @@
     GET    /api/news/items                                      what the sweep stored
     GET/POST/PUT/DELETE /api/news/feeds                         free sources (RSS/Atom, SEC)
 
+  Sorting and tagging (SCRUM-215):
+    POST   /api/news/items/sort                                 sort waiting items now
+    GET    /api/news/items/counts                               items per status
+
+  Editor queue (SCRUM-216, first part):
+    GET    /api/news/queue                                      items waiting, grouped by family
+    POST   /api/news/items/{id}/accept · /reject                the editor's decision
+    GET    /api/news/profiles/{family_id}/rejections            why a family's items were rejected
+    GET    /api/news/reject-reasons                             the reasons to choose from
+
 Visibility: while the feature is being built it is behind a flag,
 ``NEWS_PREVIEW_EMAILS`` (see ``app.config``). Anyone not on that list gets a
 404 from every endpoint, as if the feature did not exist, and the portal hides
@@ -320,9 +330,16 @@ def editors(db: Session = Depends(get_db), current_user: User = Depends(get_curr
 # ── The monthly sweep (SCRUM-214): runs, items, feeds ────────────────────────
 
 from app.models.news import NewsFeed, NewsItem, NewsRun  # noqa: E402
+from app.models.news import REJECT_REASONS  # noqa: E402
 from app.schemas.news import (  # noqa: E402
-    FeedIn, FeedOut, ItemOut, RunDetailOut, RunOut, RunStart,
+    AcceptIn, FeedIn, FeedOut, ItemOut, QueueFamily, QueueOut, RejectIn, RejectionStats,
+    RunDetailOut, RunOut, RunStart, SortOut, SortRequest, TagRef,
 )
+from app.services.news_queue import (  # noqa: E402
+    QueueError, accept as queue_accept, queue_counts, queue_items, reject as queue_reject,
+    rejection_stats,
+)
+from app.services.news_sort import sort_items, unsorted_items  # noqa: E402
 from app.services.news_sweep import SweepAlreadyRunning, start_run  # noqa: E402
 
 RUN_LIMIT = "6/hour"
@@ -389,12 +406,32 @@ def start_news_run(request: Request, data: RunStart, background: BackgroundTasks
     return _run_out(run)
 
 
+def _item_out(i: NewsItem) -> ItemOut:
+    return ItemOut(
+        id=i.id, family_id=i.family_id, family_name=i.family.name if i.family else None,
+        product_line_id=i.product_line_id,
+        product_line_name=i.product_line.name if i.product_line else None,
+        run_id=i.run_id, url=i.url, headline=i.headline, source=i.source, origin=i.origin,
+        published_date=i.published_date, date_source=i.date_source, summary=i.summary,
+        search_relevance=i.search_relevance, search_event_type=i.search_event_type,
+        status=i.status, found_at=i.found_at,
+        relevance=i.relevance, event_type=i.event_type, sort_reason=i.sort_reason,
+        sorted_at=i.sorted_at, sort_attempts=i.sort_attempts or 0, sort_error=i.sort_error,
+        tagged_lines=[TagRef(id=str(x.id), name=x.name) for x in i.tagged_lines],
+        tagged_producers=[TagRef(id=str(x.id), name=x.name) for x in i.tagged_producers],
+        tagged_regions=[TagRef(id=x.code, name=x.name) for x in i.tagged_regions],
+        unresolved_tags=list(i.unresolved_tags or []),
+        reviewed_by_name=(i.reviewer.display_name or i.reviewer.email) if i.reviewer else None,
+        reviewed_at=i.reviewed_at, reject_reason=i.reject_reason, reject_note=i.reject_note,
+    )
+
+
 @router.get("/items", response_model=list[ItemOut])
 def list_items(family_id: int | None = Query(None), run_id: uuid.UUID | None = Query(None),
                status: str | None = Query(None, max_length=20),
                limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db),
                current_user: User = Depends(get_current_user)):
-    """What the sweep stored, newest first (until the editor queue, SCRUM-216)."""
+    """What the sweep stored, newest first. Filter by family, run or status."""
     _require(db, current_user)
     q = db.query(NewsItem)
     if family_id is not None:
@@ -404,15 +441,102 @@ def list_items(family_id: int | None = Query(None), run_id: uuid.UUID | None = Q
     if status:
         q = q.filter(NewsItem.status == status)
     rows = q.order_by(NewsItem.found_at.desc(), NewsItem.published_date.desc().nullslast()).limit(limit).all()
-    return [ItemOut(
-        id=i.id, family_id=i.family_id, family_name=i.family.name if i.family else None,
-        product_line_id=i.product_line_id,
-        product_line_name=i.product_line.name if i.product_line else None,
-        run_id=i.run_id, url=i.url, headline=i.headline, source=i.source, origin=i.origin,
-        published_date=i.published_date, date_source=i.date_source, summary=i.summary,
-        search_relevance=i.search_relevance, search_event_type=i.search_event_type,
-        status=i.status, found_at=i.found_at,
-    ) for i in rows]
+    return [_item_out(i) for i in rows]
+
+
+@router.get("/items/counts")
+def item_counts(family_id: int | None = Query(None), db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    """How many items are in each status (unsorted, to review, below threshold, ...)."""
+    _require(db, current_user)
+    q = db.query(NewsItem.status, func.count(NewsItem.id))
+    if family_id is not None:
+        q = q.filter(NewsItem.family_id == family_id)
+    return {status: n for status, n in q.group_by(NewsItem.status).all()}
+
+
+# ── Sorting and tagging (SCRUM-215) ──────────────────────────────────────────
+
+SORT_LIMIT = "10/hour"
+
+
+@router.post("/items/sort", response_model=SortOut)
+@limiter.limit(SORT_LIMIT)
+def sort_now(request: Request, data: SortRequest, db: Session = Depends(get_db),
+             current_user: User = Depends(get_current_user)):
+    """Sort waiting items now, without a full run (e.g. after Claude was down).
+    A handful at a time, inside the proxy's time limit; the rest wait."""
+    _require(db, current_user)
+    _require_claude()
+    if data.family_id is not None:
+        _family(db, data.family_id)
+        family_ids = [data.family_id]
+    else:
+        family_ids = [fid for (fid,) in db.query(SearchProfile.family_id)
+                      .filter(SearchProfile.product_line_id.is_(None)).all()]
+    items = unsorted_items(db, family_ids, limit=data.limit)
+    summary = sort_items(db, items, time_budget=get_settings().news_test_run_time_budget)
+    still = len(unsorted_items(db, family_ids))
+    return SortOut(sorted=summary.sorted, failed=summary.failed, to_review=summary.to_review,
+                   below_threshold=summary.below_threshold, still_unsorted=still,
+                   cost_usd=summary.usage.cost_usd, errors=summary.errors[:5])
+
+
+# ── The editor queue (SCRUM-216, first part) ─────────────────────────────────
+
+@router.get("/queue", response_model=QueueOut)
+def get_queue(family_id: int | None = Query(None), db: Session = Depends(get_db),
+              current_user: User = Depends(get_current_user)):
+    """Items waiting for a person, grouped by family, most relevant first."""
+    _require(db, current_user)
+    counts = queue_counts(db)
+    names = {f.id: f.name for f in db.query(ChemicalFamily)
+             .filter(ChemicalFamily.id.in_(list(counts) or [-1])).all()}
+    families = sorted((QueueFamily(family_id=fid, family_name=names.get(fid, str(fid)), waiting=n)
+                       for fid, n in counts.items()), key=lambda f: f.family_name)
+    return QueueOut(families=families, items=[_item_out(i) for i in queue_items(db, family_id)])
+
+
+@router.get("/reject-reasons")
+def reject_reasons(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _require(db, current_user)
+    return [{"reason": k, "label": v} for k, v in REJECT_REASONS.items()]
+
+
+@router.post("/items/{item_id}/accept", response_model=ItemOut)
+def accept_item(item_id: uuid.UUID, data: AcceptIn, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    _require(db, current_user)
+    try:
+        item = queue_accept(db, item_id, actor_id=current_user.id, summary=data.summary)
+    except QueueError as e:
+        db.rollback()
+        raise HTTPException(404 if str(e) == "not found" else 409, str(e))
+    db.commit()
+    return _item_out(item)
+
+
+@router.post("/items/{item_id}/reject", response_model=ItemOut)
+def reject_item(item_id: uuid.UUID, data: RejectIn, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    _require(db, current_user)
+    try:
+        item = queue_reject(db, item_id, actor_id=current_user.id, reason=data.reason, note=data.note)
+    except QueueError as e:
+        db.rollback()
+        msg = str(e)
+        raise HTTPException(404 if msg == "not found" else 422 if msg.startswith("unknown") else 409, msg)
+    db.commit()
+    return _item_out(item)
+
+
+@router.get("/profiles/{family_id}/rejections", response_model=RejectionStats)
+def profile_rejections(family_id: int, db: Session = Depends(get_db),
+                       current_user: User = Depends(get_current_user)):
+    """Why this family's items were rejected: what to tune in its profile."""
+    _require(db, current_user)
+    _family(db, family_id)
+    return RejectionStats(**rejection_stats(db, family_id))
 
 
 def _feed_out(f: NewsFeed) -> FeedOut:

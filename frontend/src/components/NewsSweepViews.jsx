@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import api, { formatApiError } from '../api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
+import { NewsItemCard } from './NewsQueueView';
 
 /**
  * The monthly news sweep (Wave 4, SCRUM-214 / NEWS-2), as two views of the
@@ -30,8 +31,6 @@ const DROP_LABEL = {
   event_type_not_wanted: 'event type', link_not_in_search_results: 'link not in results',
   duplicate: 'duplicate', incomplete: 'incomplete',
 };
-
-const ORIGIN_LABEL = { web_search: 'Search', feed: 'Feed', sec: 'SEC' };
 
 const money = (v) => `$${(v || 0).toFixed(2)}`;
 const when = (v) => (v ? new Date(v).toLocaleString() : '—');
@@ -79,7 +78,8 @@ function RunDetail({ runId, onBack }) {
     ['New items', run.items_new],
     ['Duplicates skipped', run.items_duplicate],
     ['Filtered out', run.items_dropped],
-    ['Cost', `${money(run.cost_usd)} of ${money(run.spend_cap_usd)} cap`],
+    ['Sorted', `${run.items_sorted}${run.items_sort_failed ? ` (${run.items_sort_failed} failed)` : ''}`],
+    ['Cost', `${money(run.cost_usd)} of ${money(run.spend_cap_usd)} cap (sorting ${money(run.sort_cost_usd)})`],
     ['Tokens', (run.input_tokens + run.output_tokens).toLocaleString()],
   ];
   return (
@@ -150,22 +150,9 @@ function RunDetail({ runId, onBack }) {
 
       <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Items stored by this run ({items.length})</div>
       <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>
-        Stored as unsorted. Sorting and the editor queue come next (SCRUM-215/216).
+        Sorted items that cleared the bar wait in the Queue; below-threshold ones stay here for tuning.
       </div>
-      {items.map(i => (
-        <div key={i.id} className="ca-card" style={{ padding: 10, marginBottom: 6 }}>
-          <div style={{ display: 'flex', gap: 8, fontSize: 10, flexWrap: 'wrap', marginBottom: 3 }}>
-            <span className="ca-badge">{ORIGIN_LABEL[i.origin] || i.origin}</span>
-            {i.search_relevance !== null && <span style={mono}>relevance {i.search_relevance.toFixed(2)}</span>}
-            <span style={{ color: 'var(--muted)' }}>{i.published_date || 'date unknown'} · {i.source || '—'}</span>
-            {i.product_line_name && <span style={{ color: 'var(--muted)' }}>· {i.product_line_name}</span>}
-          </div>
-          <a href={i.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>
-            {i.headline}
-          </a>
-          {i.summary && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{i.summary}</div>}
-        </div>
-      ))}
+      {items.map(i => <NewsItemCard key={i.id} item={i} />)}
     </>
   );
 }
@@ -178,6 +165,25 @@ export function RunsView() {
   const [open, setOpen] = useState(null);
   const [familyId, setFamilyId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [counts, setCounts] = useState({});
+
+  const loadCounts = useCallback(() => api.get('/api/news/items/counts')
+    .then(({ data }) => setCounts(data)).catch(() => {}), []);
+  useEffect(() => { loadCounts(); }, [loadCounts]);
+
+  const sortNow = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post('/api/news/items/sort', { limit: 25 });
+      addToast(`Sorted ${data.sorted}: ${data.to_review} to review, ${data.below_threshold} below the bar`
+        + `${data.failed ? `, ${data.failed} failed` : ''}. ${data.still_unsorted} still waiting.`,
+      data.failed ? 'error' : 'success');
+      loadCounts();
+    } catch (e) {
+      addToast(e.response?.status === 429 ? 'Sort limit reached for this hour.'
+        : formatApiError(e) || 'Could not sort.', 'error');
+    } finally { setBusy(false); }
+  };
 
   const load = useCallback(() => api.get('/api/news/runs').then(({ data }) => setRuns(data))
     .catch(e => addToast(formatApiError(e) || 'Could not load the runs.', 'error')), [addToast]);
@@ -230,6 +236,18 @@ export function RunsView() {
         <span style={{ fontSize: 10, color: 'var(--muted)' }}>
           The monthly run happens on the 1st by itself once switched on for this environment.
         </span>
+      </div>
+      <div className="ca-card" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14, fontSize: 12 }}>
+        <span><b>{counts.to_review || 0}</b> to review</span>
+        <span><b>{counts.below_threshold || 0}</b> below the bar</span>
+        <span><b>{counts.unsorted || 0}</b> waiting to be sorted</span>
+        <span style={{ color: 'var(--muted)' }}>{counts.accepted || 0} accepted · {counts.rejected || 0} rejected</span>
+        {(counts.unsorted || 0) > 0 && (
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" disabled={busy} onClick={sortNow}
+            title="Runs sort their items by themselves; use this after Claude was unavailable.">
+            Sort waiting items
+          </button>
+        )}
       </div>
       {!runs && <div style={{ fontSize: 12, color: 'var(--muted)' }}>Loading…</div>}
       {runs && runs.length === 0 && (

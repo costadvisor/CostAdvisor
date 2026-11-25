@@ -101,6 +101,12 @@ class Settings(BaseSettings):
     anthropic_timeout: int = 180
     # Model for search + profile drafting (needs judgement and web search).
     anthropic_model: str = "claude-sonnet-5-5"
+    # Model for sorting and tagging news items (SCRUM-215): one short call per
+    # item, a judgement Haiku handles at a fraction of Sonnet's price. Compare
+    # them on real items with scripts/compare_news_sorting.py before switching.
+    anthropic_sort_model: str = "claude-haiku-5-5"
+    # Items sorted per sweep at most; the rest wait (unsorted) for the next run.
+    news_sort_max_items_per_run: int = 500
     # A profile test run is capped so an editor's click can't run up a bill.
     news_test_run_max_searches: int = 5
     # Seconds a test run may take in total: under the ~100s proxy cutoff in front

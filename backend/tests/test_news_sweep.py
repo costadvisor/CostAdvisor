@@ -180,8 +180,10 @@ def test_hitting_the_cap_stops_cleanly_and_says_so(world, fake, db):
     assert run.status == "stopped_at_cap"
     assert run.profiles_run == 1 and run.profiles_planned == 3
     assert run.cost_usd <= run.spend_cap_usd
-    assert "Stopped before this profile" in run.errors[-1]["message"]
-    assert "1 of 3 profiles were run" in run.errors[-1]["message"]
+    # (Runs also sort their items since SCRUM-215; this fake can't sort, so look
+    # for the cap message anywhere in the log rather than last.)
+    cap = next(e["message"] for e in run.errors if "Stopped before this profile" in e["message"])
+    assert "1 of 3 profiles were run" in cap
     # What was done before the stop is kept.
     assert db.query(NewsItem).filter_by(run_id=run.id).count() == run.items_new > 0
 

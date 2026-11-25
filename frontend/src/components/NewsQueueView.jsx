@@ -1,0 +1,220 @@
+import { useState, useEffect, useCallback } from 'react';
+import api, { formatApiError } from '../api';
+import { useToast } from './Toast';
+
+/**
+ * The editor queue (Wave 4, SCRUM-216 / NEWS-4), first part, plus the card
+ * every news view uses to show an item with its sorted verdict (SCRUM-215).
+ *
+ * Items that cleared their profile's bar wait here, grouped by family, most
+ * relevant first. The editor accepts one (optionally rewording the summary)
+ * or rejects it with a reason; reasons are counted on the family's profile.
+ * Writing accepted news into the report and creating a market signal are the
+ * next part of SCRUM-216.
+ */
+
+const mono = { fontFamily: "'JetBrains Mono', monospace" };
+
+export const EVENT_LABEL = {
+  new_plant: 'New plant', capacity_change: 'Capacity change', new_supplier: 'New supplier',
+  technology: 'Technology', closure: 'Closure', regulation: 'Regulation', m_and_a: 'M&A', other: 'Other',
+};
+
+const STATUS = {
+  unsorted: { label: 'Unsorted', color: 'var(--muted)', bg: 'var(--surface2)' },
+  to_review: { label: 'To review', color: 'var(--accent4)', bg: 'var(--info-bg)' },
+  below_threshold: { label: 'Below threshold', color: 'var(--muted)', bg: 'var(--neutral-bg)' },
+  accepted: { label: 'Accepted', color: 'var(--accent)', bg: 'var(--success-bg)' },
+  rejected: { label: 'Rejected', color: 'var(--accent2)', bg: 'var(--danger-bg)' },
+};
+
+const ORIGIN = { web_search: 'Search', feed: 'Feed', sec: 'SEC' };
+
+function Tag({ children, title }) {
+  return <span className="ca-tag" title={title} style={{ color: 'var(--text)', marginRight: 4 }}>{children}</span>;
+}
+
+/** One news item: what it is, what sorting decided, and how it is tagged. */
+export function NewsItemCard({ item, children }) {
+  const s = STATUS[item.status] || STATUS.unsorted;
+  const tags = [
+    ...item.tagged_lines.map(t => ['line', t.name]),
+    ...item.tagged_producers.map(t => ['producer', t.name]),
+    ...item.tagged_regions.map(t => ['region', t.name]),
+  ];
+  return (
+    <div className="ca-card" style={{ padding: 12, marginBottom: 8 }}>
+      <div style={{ display: 'flex', gap: 8, fontSize: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
+        <span className="ca-badge" style={{ background: s.bg, color: s.color, fontWeight: 600 }}>{s.label}</span>
+        {item.event_type && <span className="ca-badge" style={{ fontWeight: 600 }}>{EVENT_LABEL[item.event_type] || item.event_type}</span>}
+        {item.relevance !== null && item.relevance !== undefined && <span style={mono}>relevance {item.relevance.toFixed(2)}</span>}
+        <span style={{ color: 'var(--muted)' }}>
+          {item.published_date || 'date unknown'} · {item.source || '—'} · {ORIGIN[item.origin] || item.origin}
+        </span>
+      </div>
+      <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
+        {item.headline}
+      </a>
+      {item.summary && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{item.summary}</div>}
+      {item.sort_reason && (
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>Why this score: {item.sort_reason}</div>
+      )}
+      {(tags.length > 0 || item.unresolved_tags.length > 0) && (
+        <div style={{ marginTop: 6, fontSize: 11 }}>
+          {tags.map(([kind, name]) => <Tag key={`${kind}:${name}`} title={kind}>{name}</Tag>)}
+          {item.unresolved_tags.map(t => (
+            <span key={t} className="ca-tag" title="Not found in our data"
+              style={{ color: 'var(--accent3)', marginRight: 4 }}>? {t}</span>
+          ))}
+        </div>
+      )}
+      {item.status === 'unsorted' && item.sort_error && (
+        <div style={{ fontSize: 11, color: 'var(--accent2)', marginTop: 4 }}>
+          Not sorted yet ({item.sort_attempts} tries): {item.sort_error}. The next run tries again.
+        </div>
+      )}
+      {item.status === 'rejected' && item.reject_reason && (
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+          Rejected by {item.reviewed_by_name || 'an editor'}: {item.reject_reason.replace(/_/g, ' ')}
+          {item.reject_note ? ` — ${item.reject_note}` : ''}
+        </div>
+      )}
+      {item.status === 'accepted' && (
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>Accepted by {item.reviewed_by_name || 'an editor'}</div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function Decision({ item, reasons, onDone }) {
+  const { addToast } = useToast();
+  const [mode, setMode] = useState(null);           // null | 'edit' | 'reject'
+  const [summary, setSummary] = useState(item.summary || '');
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const send = async (path, body, msg) => {
+    setBusy(true);
+    try {
+      await api.post(`/api/news/items/${item.id}/${path}`, body);
+      addToast(msg, 'success');
+      onDone();
+    } catch (e) {
+      addToast(formatApiError(e) || 'That did not work.', 'error');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      {mode === 'edit' && (
+        <textarea className="ca-input" rows={3} style={{ fontSize: 12, marginBottom: 6 }} maxLength={600}
+          value={summary} onChange={e => setSummary(e.target.value)} />
+      )}
+      {mode === 'reject' && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+          <select className="ca-select" style={{ fontSize: 12, width: 'auto' }} value={reason} onChange={e => setReason(e.target.value)}>
+            <option value="">Why reject it?</option>
+            {reasons.map(r => <option key={r.reason} value={r.reason}>{r.label}</option>)}
+          </select>
+          <input className="ca-input" style={{ fontSize: 12, flex: 1, minWidth: 200 }} maxLength={1000}
+            placeholder="Optional note for the profile owner" value={note} onChange={e => setNote(e.target.value)} />
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {mode === null && <>
+          <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy}
+            onClick={() => send('accept', {}, 'Accepted.')}>Accept</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" disabled={busy} onClick={() => setMode('edit')}>Edit then accept</button>
+          <button className="ca-btn ca-btn-danger ca-btn-sm" disabled={busy} onClick={() => setMode('reject')}>Reject</button>
+        </>}
+        {mode === 'edit' && <>
+          <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy || !summary.trim()}
+            onClick={() => send('accept', { summary }, 'Accepted with your summary.')}>Accept</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setMode(null)}>Cancel</button>
+        </>}
+        {mode === 'reject' && <>
+          <button className="ca-btn ca-btn-danger ca-btn-sm" disabled={busy || !reason}
+            onClick={() => send('reject', { reason, note: note || null }, 'Rejected. The reason is counted on the profile.')}>Reject</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setMode(null)}>Cancel</button>
+        </>}
+      </div>
+    </div>
+  );
+}
+
+export function QueueView() {
+  const [data, setData] = useState(null);
+  const [reasons, setReasons] = useState([]);
+  const [familyId, setFamilyId] = useState('');
+  const [err, setErr] = useState(null);
+
+  const load = useCallback(() => {
+    api.get('/api/news/queue', { params: familyId ? { family_id: familyId } : {} })
+      .then(({ data: d }) => setData(d))
+      .catch(e => setErr(formatApiError(e) || 'Could not load the queue.'));
+  }, [familyId]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { api.get('/api/news/reject-reasons').then(({ data: d }) => setReasons(d)).catch(() => {}); }, []);
+
+  if (err) return <div className="ca-card" style={{ color: 'var(--accent2)' }}>{err}</div>;
+  if (!data) return <div style={{ fontSize: 12, color: 'var(--muted)' }}>Loading…</div>;
+
+  const total = data.families.reduce((n, f) => n + f.waiting, 0);
+  const groups = data.items.reduce((g, i) => { (g[i.family_name] = g[i.family_name] || []).push(i); return g; }, {});
+  return (
+    <>
+      <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 0 }}>
+        News that cleared its profile&apos;s bar, already sorted and tagged. Accept what belongs in the report,
+        reject the rest with a reason — reasons are counted on the family&apos;s profile to tune next month&apos;s search.
+      </p>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>{total} waiting</span>
+        <select className="ca-select" style={{ fontSize: 12, width: 'auto', minWidth: 220 }}
+          value={familyId} onChange={e => setFamilyId(e.target.value)}>
+          <option value="">Every family</option>
+          {data.families.map(f => <option key={f.family_id} value={f.family_id}>{f.family_name} ({f.waiting})</option>)}
+        </select>
+      </div>
+      {data.items.length === 0 && (
+        <div className="ca-card" style={{ fontSize: 12, color: 'var(--muted)' }}>
+          Nothing waiting. New items arrive after a run sorts them (Runs → Run now, or the monthly run).
+        </div>
+      )}
+      {Object.entries(groups).map(([family, items]) => (
+        <div key={family} style={{ marginBottom: 18 }}>
+          <div className="ca-h2" style={{ fontSize: 14, margin: '0 0 8px' }}>{family} · {items.length} to review</div>
+          {items.map(i => (
+            <NewsItemCard key={i.id} item={i}>
+              <Decision item={i} reasons={reasons} onDone={load} />
+            </NewsItemCard>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Why a family's items were rejected: shown on its profile, for tuning. */
+export function RejectionSummary({ familyId }) {
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    api.get(`/api/news/profiles/${familyId}/rejections`).then(({ data }) => setStats(data)).catch(() => {});
+  }, [familyId]);
+  if (!stats || stats.reviewed === 0) return null;
+  return (
+    <div className="ca-card" style={{ fontSize: 11, marginBottom: 12 }}>
+      <b>Editor feedback:</b> {stats.reviewed} reviewed, {stats.rejected} rejected
+      {stats.reasons.length > 0 && <> — {stats.reasons.map(r => `${r.count} ${r.label.toLowerCase()}`).join(' · ')}</>}.
+      {stats.recent_notes.length > 0 && (
+        <div style={{ color: 'var(--muted)', marginTop: 4 }}>Recent notes: {stats.recent_notes.join(' · ')}</div>
+      )}
+      {stats.rejected > 0 && (
+        <div style={{ color: 'var(--muted)', marginTop: 4 }}>
+          Lots of the same reason? Add an exclusion or a blocked site below, then test again.
+        </div>
+      )}
+    </div>
+  );
+}
