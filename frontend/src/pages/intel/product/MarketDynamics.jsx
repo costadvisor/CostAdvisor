@@ -141,12 +141,17 @@ export function MarketDynamics({ data }) {
   );
 }
 
-/* The outlook text is short markdown: paragraphs and **bold**, no lists. */
+/* The outlook text is short markdown: paragraphs, **bold** and [links](https://…),
+   no lists. Links come from accepted news (SCRUM-216): only http(s) targets
+   become links; anything else stays plain text. */
 function renderInline(text) {
-  const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((p, i) => (p.startsWith('**') && p.endsWith('**') && p.length > 4
-    ? <strong key={i}>{p.slice(2, -2)}</strong>
-    : <Fragment key={i}>{p}</Fragment>));
+  const parts = String(text).split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g);
+  return parts.map((p, i) => {
+    if (p.startsWith('**') && p.endsWith('**') && p.length > 4) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(p);
+    if (link) return <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+    return <Fragment key={i}>{p}</Fragment>;
+  });
 }
 
 export function MarketOutlook({ data }) {
@@ -155,6 +160,7 @@ export function MarketOutlook({ data }) {
   const paras = String(o.text).split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
   const caption = [
     o.region ? `${o.region}` : 'All regions',
+    o.as_of ? `as of ${fmt.date(o.as_of)}` : null,
     o.expires_at ? `review by ${fmt.date(o.expires_at)}` : null,
   ].filter(Boolean).join(' · ');
   return (

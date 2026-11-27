@@ -159,6 +159,13 @@ class NewsItem(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reject_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     reject_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What an accept did: the products whose recent developments it went into,
+    # and the market signal it made.
+    report_codes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    signal_id: Mapped[uuid.UUID | None] = mapped_column(
+        # use_alter: market_signals points back at news_items (news_item_id).
+        UUID(as_uuid=True), ForeignKey("market_signals.id", ondelete="SET NULL", use_alter=True),
+        nullable=True)
 
     family = relationship("ChemicalFamily")
     product_line = relationship("ProductLine")

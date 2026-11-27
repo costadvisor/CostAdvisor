@@ -24,7 +24,10 @@
 
   Editor queue (SCRUM-216, first part):
     GET    /api/news/queue                                      items waiting, grouped by family
-    POST   /api/news/items/{id}/accept · /reject                the editor's decision
+    POST   /api/news/items/{id}/accept · /reject                the editor's decision; an accept adds
+                                                                the item to products' recent developments
+                                                                (for approval) and makes a radar signal
+    GET    /api/news/items/{id}/targets                         products an accept could update
     GET    /api/news/profiles/{family_id}/rejections            why a family's items were rejected
     GET    /api/news/reject-reasons                             the reasons to choose from
 
@@ -332,12 +335,12 @@ def editors(db: Session = Depends(get_db), current_user: User = Depends(get_curr
 from app.models.news import NewsFeed, NewsItem, NewsRun  # noqa: E402
 from app.models.news import REJECT_REASONS  # noqa: E402
 from app.schemas.news import (  # noqa: E402
-    AcceptIn, FeedIn, FeedOut, ItemOut, QueueFamily, QueueOut, RejectIn, RejectionStats,
+    AcceptIn, FeedIn, FeedOut, ItemOut, QueueFamily, QueueOut, RejectIn, RejectionStats, ReportTarget,
     RunDetailOut, RunOut, RunStart, SortOut, SortRequest, TagRef,
 )
 from app.services.news_queue import (  # noqa: E402
     QueueError, accept as queue_accept, queue_counts, queue_items, reject as queue_reject,
-    rejection_stats,
+    rejection_stats, report_targets,
 )
 from app.services.news_sort import sort_items, unsorted_items  # noqa: E402
 from app.services.news_sweep import SweepAlreadyRunning, start_run  # noqa: E402
@@ -423,6 +426,7 @@ def _item_out(i: NewsItem) -> ItemOut:
         unresolved_tags=list(i.unresolved_tags or []),
         reviewed_by_name=(i.reviewer.display_name or i.reviewer.email) if i.reviewer else None,
         reviewed_at=i.reviewed_at, reject_reason=i.reject_reason, reject_note=i.reject_note,
+        report_codes=list(i.report_codes or []), signal_id=i.signal_id,
     )
 
 
@@ -508,10 +512,12 @@ def accept_item(item_id: uuid.UUID, data: AcceptIn, db: Session = Depends(get_db
                 current_user: User = Depends(get_current_user)):
     _require(db, current_user)
     try:
-        item = queue_accept(db, item_id, actor_id=current_user.id, summary=data.summary)
+        item = queue_accept(db, item_id, actor_id=current_user.id, summary=data.summary,
+                            products=data.products)
     except QueueError as e:
         db.rollback()
-        raise HTTPException(404 if str(e) == "not found" else 409, str(e))
+        msg = str(e)
+        raise HTTPException(404 if msg == "not found" else 422 if msg.startswith("not a product") else 409, msg)
     db.commit()
     return _item_out(item)
 
@@ -528,6 +534,18 @@ def reject_item(item_id: uuid.UUID, data: RejectIn, db: Session = Depends(get_db
         raise HTTPException(404 if msg == "not found" else 422 if msg.startswith("unknown") else 409, msg)
     db.commit()
     return _item_out(item)
+
+
+@router.get("/items/{item_id}/targets", response_model=list[ReportTarget])
+def item_targets(item_id: uuid.UUID, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user)):
+    """The products whose recent developments this item could go into
+    (suggested = in the lines it is tagged to)."""
+    _require(db, current_user)
+    item = db.get(NewsItem, item_id)
+    if item is None:
+        raise HTTPException(404, "Item not found")
+    return [ReportTarget(**t) for t in report_targets(db, item)]
 
 
 @router.get("/profiles/{family_id}/rejections", response_model=RejectionStats)

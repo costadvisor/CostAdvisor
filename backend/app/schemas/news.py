@@ -68,6 +68,15 @@ class SortOut(BaseModel):
 
 class AcceptIn(BaseModel):
     summary: str | None = Field(None, max_length=600)    # the editor's wording, if changed
+    # Product codes whose recent developments get this item. None = the
+    # suggested ones (the item's tagged lines); [] = no report update.
+    products: list[str] | None = None
+
+
+class ReportTarget(BaseModel):
+    code: str
+    name: str
+    suggested: bool
 
 
 class RejectIn(BaseModel):
@@ -115,6 +124,8 @@ class ItemOut(BaseModel):
     reviewed_at: datetime | None = None
     reject_reason: str | None = None
     reject_note: str | None = None
+    report_codes: list[str] = []
+    signal_id: uuid.UUID | None = None
 
 
 class FeedIn(BaseModel):

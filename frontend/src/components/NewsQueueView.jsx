@@ -7,10 +7,11 @@ import { useToast } from './Toast';
  * every news view uses to show an item with its sorted verdict (SCRUM-215).
  *
  * Items that cleared their profile's bar wait here, grouped by family, most
- * relevant first. The editor accepts one (optionally rewording the summary)
- * or rejects it with a reason; reasons are counted on the family's profile.
- * Writing accepted news into the report and creating a market signal are the
- * next part of SCRUM-216.
+ * relevant first. The editor accepts one (optionally rewording the summary),
+ * choosing which products' recent developments it goes into: a dated line with
+ * the source link is added as a new version, published once approved in
+ * Editorial approvals, and the item goes on the market radar as a signal. Or
+ * the editor rejects it with a reason, counted on the family's profile.
  */
 
 const mono = { fontFamily: "'JetBrains Mono', monospace" };
@@ -80,7 +81,13 @@ export function NewsItemCard({ item, children }) {
         </div>
       )}
       {item.status === 'accepted' && (
-        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>Accepted by {item.reviewed_by_name || 'an editor'}</div>
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+          Accepted by {item.reviewed_by_name || 'an editor'}
+          {item.report_codes.length > 0
+            ? ` · added to the recent developments of ${item.report_codes.length} product${item.report_codes.length > 1 ? 's' : ''} (approve in Editorial approvals to publish)`
+            : ' · no report updated'}
+          {item.signal_id ? ' · on the market radar' : ''}
+        </div>
       )}
       {children}
     </div>
@@ -89,11 +96,23 @@ export function NewsItemCard({ item, children }) {
 
 function Decision({ item, reasons, onDone }) {
   const { addToast } = useToast();
-  const [mode, setMode] = useState(null);           // null | 'edit' | 'reject'
+  const [mode, setMode] = useState(null);           // null | 'accept' | 'edit' | 'reject'
   const [summary, setSummary] = useState(item.summary || '');
+  const [targets, setTargets] = useState(null);     // [{code, name, suggested}]
+  const [chosen, setChosen] = useState([]);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const open = (m) => {
+    setMode(m);
+    if (targets === null) {
+      api.get(`/api/news/items/${item.id}/targets`).then(({ data }) => {
+        setTargets(data);
+        setChosen(data.filter(t => t.suggested).map(t => t.code));
+      }).catch(() => setTargets([]));
+    }
+  };
 
   const send = async (path, body, msg) => {
     setBusy(true);
@@ -106,11 +125,37 @@ function Decision({ item, reasons, onDone }) {
     } finally { setBusy(false); }
   };
 
+  const accept = () => send('accept', { products: chosen, ...(mode === 'edit' ? { summary } : {}) },
+    chosen.length
+      ? `Accepted: added to ${chosen.length} product${chosen.length > 1 ? 's' : ''}' recent developments (awaiting approval) and put on the radar.`
+      : 'Accepted and put on the radar (no report updated).');
+
   return (
     <div style={{ marginTop: 10 }}>
       {mode === 'edit' && (
         <textarea className="ca-input" rows={3} style={{ fontSize: 12, marginBottom: 6 }} maxLength={600}
           value={summary} onChange={e => setSummary(e.target.value)} />
+      )}
+      {(mode === 'accept' || mode === 'edit') && (
+        <div style={{ fontSize: 11, marginBottom: 8 }}>
+          <div style={{ color: 'var(--text-secondary)', marginBottom: 4 }}>
+            Add to the recent developments of (a dated line with the source link, sent for approval):
+          </div>
+          {targets === null && <span style={{ color: 'var(--muted)' }}>Loading products…</span>}
+          {targets && targets.length === 0 && (
+            <span style={{ color: 'var(--muted)' }}>This family has no products yet: only the radar signal will be made.</span>
+          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px', maxHeight: 140, overflowY: 'auto' }}>
+            {(targets || []).map(t => (
+              <label key={t.code} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+                <input type="checkbox" checked={chosen.includes(t.code)}
+                  onChange={e => setChosen(e.target.checked ? [...chosen, t.code] : chosen.filter(c => c !== t.code))} />
+                {t.name}{t.suggested ? '' : <span style={{ color: 'var(--muted)' }}> (other line)</span>}
+              </label>
+            ))}
+          </div>
+          <div style={{ color: 'var(--muted)', marginTop: 4 }}>It also goes on the market radar as a signal.</div>
+        </div>
       )}
       {mode === 'reject' && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
@@ -124,14 +169,13 @@ function Decision({ item, reasons, onDone }) {
       )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {mode === null && <>
-          <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy}
-            onClick={() => send('accept', {}, 'Accepted.')}>Accept</button>
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" disabled={busy} onClick={() => setMode('edit')}>Edit then accept</button>
+          <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy} onClick={() => open('accept')}>Accept</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" disabled={busy} onClick={() => open('edit')}>Edit then accept</button>
           <button className="ca-btn ca-btn-danger ca-btn-sm" disabled={busy} onClick={() => setMode('reject')}>Reject</button>
         </>}
-        {mode === 'edit' && <>
-          <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy || !summary.trim()}
-            onClick={() => send('accept', { summary }, 'Accepted with your summary.')}>Accept</button>
+        {(mode === 'accept' || mode === 'edit') && <>
+          <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy || targets === null || (mode === 'edit' && !summary.trim())}
+            onClick={accept}>Confirm accept</button>
           <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setMode(null)}>Cancel</button>
         </>}
         {mode === 'reject' && <>

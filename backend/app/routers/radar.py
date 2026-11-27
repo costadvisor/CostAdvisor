@@ -22,7 +22,7 @@ from app.models.cost_model import CostModel
 from app.models.index_data import CommodityIndex
 from app.models.radar import (
     MarketSignal, NegotiationWindow, NegotiationWindowCostModel,
-    SIGNAL_TYPES, WINDOW_DRIVERS, WINDOW_STATES,
+    SIGNAL_SEVERITIES, SIGNAL_TYPES, WINDOW_DRIVERS, WINDOW_STATES,
 )
 from app.models.supplier import Supplier
 from app.models.user import User
@@ -297,6 +297,8 @@ def create_signal(team_id: uuid.UUID, data: SignalIn, db: Session = Depends(get_
 
     if data.signal_type not in SIGNAL_TYPES:
         raise HTTPException(422, f"Invalid signal_type. Allowed: {sorted(SIGNAL_TYPES)}")
+    if data.severity is not None and data.severity not in SIGNAL_SEVERITIES:
+        raise HTTPException(422, f"Invalid severity. Allowed: {list(SIGNAL_SEVERITIES)}")
     if data.expires_at and data.expires_at < data.as_of_date:
         raise HTTPException(422, "expires_at cannot precede as_of_date")
     if data.supplier_id and not db.query(Supplier).filter(
@@ -314,7 +316,7 @@ def create_signal(team_id: uuid.UUID, data: SignalIn, db: Session = Depends(get_
         signal_type=data.signal_type, headline=data.headline, body=data.body,
         supplier_id=data.supplier_id, commodity_id=data.commodity_id,
         region=data.region, as_of_date=data.as_of_date, expires_at=data.expires_at,
-        source_url=data.source_url, created_by=current_user.id,
+        source_url=data.source_url, severity=data.severity, created_by=current_user.id,
     )
     db.add(sig)
     db.flush()

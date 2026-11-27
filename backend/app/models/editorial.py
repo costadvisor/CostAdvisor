@@ -185,6 +185,9 @@ class EditorialBlock(Base):
     # one vantage date: 220 of 249 `CURRENT_EVENTS_OUTLOOK` entries mention
     # "June 2026", so imported uncritically they all expire on the same day.
     expires_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The date the text is current as of (SCRUM-216): set when accepted news
+    # updates a recent-developments block, shown with it on the product page.
+    as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     # CON-5's staleness recompute job reads these; nothing writes them yet.
     derived_from: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     is_stale: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
