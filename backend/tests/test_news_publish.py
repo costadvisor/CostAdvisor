@@ -15,6 +15,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
+from app.models.audit_log import AuditLog
 from app.models.chemical_family import ChemicalFamily
 from app.models.editorial import EditorialBlock
 from app.models.formula_template import FormulaTemplate
@@ -225,3 +226,70 @@ def test_tagged_to_a_line_without_products_suggests_the_familys(editor, world, d
     db.commit()
     targets = editor.get(f"/api/news/items/{item.id}/targets").json()
     assert all(t["suggested"] for t in targets) and len(targets) == 3
+
+
+# ── The queue card: "Proposed for" and "change tags" (SCRUM-216 mockup) ──────
+
+def _mat_line(db, world):
+    return db.query(ProductLine).filter_by(family_id=world["fam"], name="Chopped strand mat").one()
+
+
+def test_queue_shows_what_an_accept_would_propose(editor, world, db):
+    item = _waiting(db, world)                                  # tagged to E-glass roving
+    q = editor.get("/api/news/queue", params={"family_id": world["fam"]}).json()
+    card = next(i for i in q["items"] if i["id"] == str(item.id))
+    assert card["proposed_for"] == ["Assembled roving", "Direct roving 2400 tex"]
+
+
+def test_change_tags_retargets_the_accept_and_the_signal(editor, world, db):
+    from app.models.producer import Producer
+    item = _waiting(db, world)
+    item.unresolved_tags = ["producer: Imaginary Glass Ltd"]
+    db.commit()
+    maker = Producer(name=f"Real Glass {world['tag']}", normalized_name=f"real glass {world['tag']}")
+    other_region = Region(code=f"A{world['tag']}", name=f"Asia {world['tag']}")
+    db.add_all([maker, other_region]); db.commit()
+    mat = _mat_line(db, world)
+    try:
+        r = editor.put(f"/api/news/items/{item.id}/tags", json={
+            "product_line_ids": [mat.id], "producer_ids": [str(maker.id)], "region_codes": [other_region.code]})
+        assert r.status_code == 200, r.text
+        out = r.json()
+        assert [t["name"] for t in out["tagged_lines"]] == ["Chopped strand mat"]
+        assert [t["name"] for t in out["tagged_producers"]] == [maker.name]
+        assert out["unresolved_tags"] == [] and out["proposed_for"] == ["Powder-bound mat"]
+        # The accept now proposes the mat product, and the signal carries the new region.
+        r = editor.post(f"/api/news/items/{item.id}/accept", json={})
+        assert r.json()["report_codes"] == [world["p3"]]
+        sig = db.query(MarketSignal).filter_by(news_item_id=item.id).one()
+        assert sig.region == other_region.code
+        log = db.query(AuditLog).filter_by(entity_type="news_item", entity_id=str(item.id), event_type="retag").one()
+        assert log.previous_value["unresolved"] == ["producer: Imaginary Glass Ltd"]
+    finally:
+        db.execute(text("DELETE FROM market_signals WHERE news_item_id = :i"), {"i": str(item.id)})
+        db.execute(text("DELETE FROM producers WHERE id = :p"), {"p": str(maker.id)})
+        db.execute(text("DELETE FROM regions WHERE code = :c"), {"c": other_region.code})
+        db.commit()
+
+
+def test_change_tags_refuses_bad_tags_and_decided_items(editor, world, db):
+    item = _waiting(db, world)
+    other_fam = ChemicalFamily(code=f"O{world['tag']}", name=f"Other {world['tag']}")
+    db.add(other_fam); db.flush()
+    stranger = ProductLine(family_id=other_fam.id, platform=f"PO-{world['tag']}", line_key=f"O {world['tag']}|||X",
+                           name="Someone else's line")
+    db.add(stranger); db.commit()
+    try:
+        url = f"/api/news/items/{item.id}/tags"
+        assert editor.put(url, json={"product_line_ids": [stranger.id]}).status_code == 422
+        assert editor.put(url, json={"producer_ids": [str(uuid.uuid4())]}).status_code == 422
+        assert editor.put(url, json={"region_codes": ["NOWHERE-XX"]}).status_code == 422
+        db.expire_all()
+        assert [ln.id for ln in db.get(NewsItem, item.id).tagged_lines] == [world["roving"]]   # unchanged
+        assert editor.put(url, json={}).status_code == 200                                    # clearing is fine
+        editor.post(f"/api/news/items/{item.id}/reject", json={"reason": "old_news"})
+        assert editor.put(url, json={}).status_code == 409                                    # already decided
+        assert editor.put(f"/api/news/items/{uuid.uuid4()}/tags", json={}).status_code == 404
+    finally:
+        db.execute(text("DELETE FROM chemical_families WHERE id = :f"), {"f": other_fam.id})
+        db.commit()

@@ -28,6 +28,7 @@
                                                                 the item to products' recent developments
                                                                 (for approval) and makes a radar signal
     GET    /api/news/items/{id}/targets                         products an accept could update
+    PUT    /api/news/items/{id}/tags                            the editor's correction of its tags
     GET    /api/news/profiles/{family_id}/rejections            why a family's items were rejected
     GET    /api/news/reject-reasons                             the reasons to choose from
 
@@ -335,12 +336,12 @@ def editors(db: Session = Depends(get_db), current_user: User = Depends(get_curr
 from app.models.news import NewsFeed, NewsItem, NewsRun  # noqa: E402
 from app.models.news import REJECT_REASONS  # noqa: E402
 from app.schemas.news import (  # noqa: E402
-    AcceptIn, FeedIn, FeedOut, ItemOut, QueueFamily, QueueOut, RejectIn, RejectionStats, ReportTarget,
+    AcceptIn, FeedIn, FeedOut, ItemOut, QueueFamily, QueueOut, RejectIn, RejectionStats, ReportTarget, TagsIn,
     RunDetailOut, RunOut, RunStart, SortOut, SortRequest, TagRef,
 )
 from app.services.news_queue import (  # noqa: E402
     QueueError, accept as queue_accept, queue_counts, queue_items, reject as queue_reject,
-    rejection_stats, report_targets,
+    family_products, rejection_stats, report_targets, retag as queue_retag,
 )
 from app.services.news_sort import sort_items, unsorted_items  # noqa: E402
 from app.services.news_sweep import SweepAlreadyRunning, start_run  # noqa: E402
@@ -498,7 +499,15 @@ def get_queue(family_id: int | None = Query(None), db: Session = Depends(get_db)
              .filter(ChemicalFamily.id.in_(list(counts) or [-1])).all()}
     families = sorted((QueueFamily(family_id=fid, family_name=names.get(fid, str(fid)), waiting=n)
                        for fid, n in counts.items()), key=lambda f: f.family_name)
-    return QueueOut(families=families, items=[_item_out(i) for i in queue_items(db, family_id)])
+    products: dict[int, list] = {}
+    items = []
+    for i in queue_items(db, family_id):
+        if i.family_id not in products:
+            products[i.family_id] = family_products(db, i.family_id)
+        out = _item_out(i)
+        out.proposed_for = [t["name"] for t in report_targets(db, i, products[i.family_id]) if t["suggested"]]
+        items.append(out)
+    return QueueOut(families=families, items=items)
 
 
 @router.get("/reject-reasons")
@@ -534,6 +543,24 @@ def reject_item(item_id: uuid.UUID, data: RejectIn, db: Session = Depends(get_db
         raise HTTPException(404 if msg == "not found" else 422 if msg.startswith("unknown") else 409, msg)
     db.commit()
     return _item_out(item)
+
+
+@router.put("/items/{item_id}/tags", response_model=ItemOut)
+def change_tags(item_id: uuid.UUID, data: TagsIn, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    """Correct an item's tags before deciding on it (the queue's "change tags")."""
+    _require(db, current_user)
+    try:
+        item = queue_retag(db, item_id, actor_id=current_user.id, product_line_ids=data.product_line_ids,
+                           producer_ids=data.producer_ids, region_codes=data.region_codes)
+    except QueueError as e:
+        db.rollback()
+        msg = str(e)
+        raise HTTPException(404 if msg == "not found" else 409 if msg.startswith("this item") else 422, msg)
+    db.commit()
+    out = _item_out(item)
+    out.proposed_for = [t["name"] for t in report_targets(db, item) if t["suggested"]]
+    return out
 
 
 @router.get("/items/{item_id}/targets", response_model=list[ReportTarget])

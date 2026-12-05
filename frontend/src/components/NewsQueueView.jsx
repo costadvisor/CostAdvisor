@@ -89,14 +89,113 @@ export function NewsItemCard({ item, children }) {
           {item.signal_id ? ' · on the market radar' : ''}
         </div>
       )}
+      {item.status === 'to_review' && item.proposed_for && item.proposed_for.length > 0 && (
+        <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 6 }}>
+          Proposed for: {item.proposed_for.join(' · ')} › Recent developments
+        </div>
+      )}
       {children}
+    </div>
+  );
+}
+
+/** The queue's "change tags": product lines (the family's), producers, regions. */
+function TagEditor({ item, onSaved, onCancel }) {
+  const { addToast } = useToast();
+  const [lines, setLines] = useState(null);          // the family's product lines
+  const [regions, setRegions] = useState([]);
+  const [lineIds, setLineIds] = useState(item.tagged_lines.map(t => Number(t.id)));
+  const [producers, setProducers] = useState(item.tagged_producers);
+  const [regionCodes, setRegionCodes] = useState(item.tagged_regions.map(t => t.id));
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.get(`/api/news/profiles/${item.family_id}`).then(({ data }) => setLines(data.product_lines)).catch(() => setLines([]));
+    api.get('/api/regions/').then(({ data }) => setRegions(data)).catch(() => {});
+  }, [item.family_id]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setFound([]); return undefined; }
+    const t = setTimeout(() => api.get('/api/news/producers', { params: { q } })
+      .then(({ data }) => setFound(data.filter(p => !producers.some(x => x.id === p.id)))).catch(() => setFound([])), 250);
+    return () => clearTimeout(t);
+  }, [q, producers]);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put(`/api/news/items/${item.id}/tags`, {
+        product_line_ids: lineIds, producer_ids: producers.map(p => p.id), region_codes: regionCodes,
+      });
+      addToast('Tags updated.', 'success');
+      onSaved();
+    } catch (e) {
+      addToast(formatApiError(e) || 'Could not change the tags.', 'error');
+    } finally { setBusy(false); }
+  };
+
+  const chip = (label, onRemove) => (
+    <span key={label} className="ca-tag" style={{ color: 'var(--text)', display: 'inline-flex', gap: 6, marginRight: 4 }}>
+      {label}
+      <button type="button" aria-label={`Remove ${label}`} onClick={onRemove}
+        style={{ background: 'none', border: 0, color: 'var(--muted)', cursor: 'pointer', padding: 0 }}>×</button>
+    </span>
+  );
+
+  return (
+    <div className="ca-card" style={{ marginTop: 10, padding: 12, fontSize: 12 }}>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>Product lines</div>
+      {lines === null && <span style={{ color: 'var(--muted)' }}>Loading…</span>}
+      {lines && lines.length === 0 && <span style={{ color: 'var(--muted)' }}>This family has no product lines.</span>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px', marginBottom: 10 }}>
+        {(lines || []).map(l => (
+          <label key={l.id} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+            <input type="checkbox" checked={lineIds.includes(l.id)}
+              onChange={e => setLineIds(e.target.checked ? [...lineIds, l.id] : lineIds.filter(x => x !== l.id))} />
+            {l.name}
+          </label>
+        ))}
+      </div>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>Producers</div>
+      <div style={{ marginBottom: 6 }}>{producers.map(p => chip(p.name, () => setProducers(producers.filter(x => x.id !== p.id))))}</div>
+      <div style={{ position: 'relative', maxWidth: 360, marginBottom: 10 }}>
+        <input className="ca-input" style={{ fontSize: 12 }} placeholder="Add a producer…" value={q} onChange={e => setQ(e.target.value)} />
+        {found.length > 0 && (
+          <div className="ca-card" style={{ position: 'absolute', zIndex: 5, left: 0, right: 0, padding: 4, maxHeight: 200, overflowY: 'auto' }}>
+            {found.map(p => (
+              <button key={p.id} type="button" className="ca-btn ca-btn-ghost ca-btn-sm"
+                style={{ display: 'block', width: '100%', textAlign: 'left' }}
+                onClick={() => { setProducers([...producers, p]); setQ(''); setFound([]); }}>{p.name}</button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>Regions</div>
+      <div style={{ marginBottom: 6 }}>
+        {regionCodes.map(c => chip(regions.find(r => r.code === c)?.name || c, () => setRegionCodes(regionCodes.filter(x => x !== c))))}
+      </div>
+      <select className="ca-select" style={{ fontSize: 12, width: 'auto', marginBottom: 10 }} value=""
+        onChange={e => e.target.value && setRegionCodes([...regionCodes, e.target.value])}>
+        <option value="">Add a region…</option>
+        {regions.filter(r => !regionCodes.includes(r.code)).map(r => <option key={r.code} value={r.code}>{r.name} ({r.code})</option>)}
+      </select>
+      {item.unresolved_tags.length > 0 && (
+        <div style={{ color: 'var(--muted)', marginBottom: 8 }}>
+          Saving clears the names Claude gave that we could not match ({item.unresolved_tags.join(', ')}).
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 6 }}>
+        <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy || lines === null} onClick={save}>Save tags</button>
+        <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={onCancel}>Cancel</button>
+      </div>
     </div>
   );
 }
 
 function Decision({ item, reasons, onDone }) {
   const { addToast } = useToast();
-  const [mode, setMode] = useState(null);           // null | 'accept' | 'edit' | 'reject'
+  const [mode, setMode] = useState(null);           // null | 'accept' | 'edit' | 'reject' | 'tags'
   const [summary, setSummary] = useState(item.summary || '');
   const [targets, setTargets] = useState(null);     // [{code, name, suggested}]
   const [chosen, setChosen] = useState([]);
@@ -167,11 +266,13 @@ function Decision({ item, reasons, onDone }) {
             placeholder="Optional note for the profile owner" value={note} onChange={e => setNote(e.target.value)} />
         </div>
       )}
+      {mode === 'tags' && <TagEditor item={item} onSaved={() => { setMode(null); setTargets(null); onDone(); }} onCancel={() => setMode(null)} />}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {mode === null && <>
           <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy} onClick={() => open('accept')}>Accept</button>
           <button className="ca-btn ca-btn-ghost ca-btn-sm" disabled={busy} onClick={() => open('edit')}>Edit then accept</button>
           <button className="ca-btn ca-btn-danger ca-btn-sm" disabled={busy} onClick={() => setMode('reject')}>Reject</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" disabled={busy} onClick={() => setMode('tags')}>Change tags</button>
         </>}
         {(mode === 'accept' || mode === 'edit') && <>
           <button className="ca-btn ca-btn-primary ca-btn-sm" disabled={busy || targets === null || (mode === 'edit' && !summary.trim())}

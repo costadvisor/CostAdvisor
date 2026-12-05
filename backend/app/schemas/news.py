@@ -79,6 +79,13 @@ class ReportTarget(BaseModel):
     suggested: bool
 
 
+class TagsIn(BaseModel):
+    """The editor's tags for an item; replaces all three sets."""
+    product_line_ids: list[int] = []
+    producer_ids: list[uuid.UUID] = []
+    region_codes: list[str] = []
+
+
 class RejectIn(BaseModel):
     reason: str
     note: str | None = Field(None, max_length=1000)
@@ -126,6 +133,8 @@ class ItemOut(BaseModel):
     reject_note: str | None = None
     report_codes: list[str] = []
     signal_id: uuid.UUID | None = None
+    # Queue only: the products an accept would propose ("Proposed for").
+    proposed_for: list[str] = []
 
 
 class FeedIn(BaseModel):

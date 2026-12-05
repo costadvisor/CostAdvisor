@@ -80,16 +80,24 @@ def _pending(db: Session, item_id: uuid.UUID) -> NewsItem:
     return item
 
 
-def report_targets(db: Session, item: NewsItem) -> list[dict]:
+def family_products(db: Session, family_id: int) -> list[FormulaTemplate]:
+    """The family's platform products (formula templates), by name."""
+    return (db.query(FormulaTemplate)
+            .filter(FormulaTemplate.family_id == family_id, FormulaTemplate.team_id.is_(None))
+            .order_by(FormulaTemplate.name).all())
+
+
+def report_targets(db: Session, item: NewsItem, products: list[FormulaTemplate] | None = None) -> list[dict]:
     """The products whose recent developments this item could go into: the
     family's platform products, those in the item's tagged lines first and
-    marked ``suggested`` (all of them when it has no line tag)."""
+    marked ``suggested`` (all of them when it has no line tag).
+
+    ``products``: the family's products, when the caller already has them
+    (the queue lists many items of the same family)."""
     tagged = {ln.id for ln in item.tagged_lines}
     if item.product_line_id:
         tagged.add(item.product_line_id)
-    rows = (db.query(FormulaTemplate)
-            .filter(FormulaTemplate.family_id == item.family_id, FormulaTemplate.team_id.is_(None))
-            .order_by(FormulaTemplate.name).all())
+    rows = products if products is not None else family_products(db, item.family_id)
     out = [{"code": t.code, "name": t.name,
             "suggested": (t.product_line_id in tagged) if tagged else True} for t in rows]
     if not any(r["suggested"] for r in out):
@@ -223,6 +231,56 @@ def reject(db: Session, item_id: uuid.UUID, *, actor_id: uuid.UUID, reason: str,
               previous_value={"status": ITEM_TO_REVIEW},
               new_value={"status": item.status, "reason": reason, "note": item.reject_note})
     db.flush()
+    return item
+
+
+def retag(db: Session, item_id: uuid.UUID, *, actor_id: uuid.UUID, product_line_ids: list[int],
+          producer_ids: list[uuid.UUID], region_codes: list[str]) -> NewsItem:
+    """The editor's correction of an item's tags (the queue's "change tags").
+
+    Replaces all three tag sets. Product lines must be current lines of the
+    item's family; producers and regions must exist. The editor has now looked
+    at the tags, so the unresolved names Claude gave are cleared. Changing the
+    lines changes which products an accept proposes, and the regions change
+    the radar signal's region.
+    """
+    from app.models.producer import Producer
+    from app.models.product_line import ProductLine
+    from app.models.region import Region
+
+    item = _pending(db, item_id)
+    line_ids = list(dict.fromkeys(product_line_ids))
+    lines = (db.query(ProductLine).filter(ProductLine.id.in_(line_ids)).all() if line_ids else [])
+    bad = [i for i in line_ids if i not in {ln.id for ln in lines
+                                           if ln.family_id == item.family_id and ln.retired_at is None}]
+    if bad:
+        raise QueueError(f"not a current product line of this family: {', '.join(map(str, bad))}")
+    prod_ids = list(dict.fromkeys(producer_ids))
+    producers = db.query(Producer).filter(Producer.id.in_(prod_ids)).all() if prod_ids else []
+    missing = set(prod_ids) - {p.id for p in producers}
+    if missing:
+        raise QueueError(f"unknown producer: {', '.join(sorted(map(str, missing)))}")
+    codes = list(dict.fromkeys(region_codes))
+    regions = db.query(Region).filter(Region.code.in_(codes)).all() if codes else []
+    missing_r = set(codes) - {r.code for r in regions}
+    if missing_r:
+        raise QueueError(f"unknown region: {', '.join(sorted(missing_r))}")
+
+    def snap() -> dict:
+        return {"product_lines": sorted(ln.id for ln in item.tagged_lines),
+                "producers": sorted(str(p.id) for p in item.tagged_producers),
+                "regions": sorted(r.code for r in item.tagged_regions),
+                "unresolved": list(item.unresolved_tags or [])}
+    before = snap()
+    order = {v: n for n, v in enumerate(line_ids)}
+    item.tagged_lines = sorted(lines, key=lambda ln: order[ln.id])
+    order = {v: n for n, v in enumerate(prod_ids)}
+    item.tagged_producers = sorted(producers, key=lambda p: order[p.id])
+    order = {v: n for n, v in enumerate(codes)}
+    item.tagged_regions = sorted(regions, key=lambda r: order[r.code])
+    item.unresolved_tags = []
+    db.flush()
+    log_event(db, None, actor_id, "retag", "news_item", str(item.id), previous_value=before, new_value=snap())
     return item
 
 
