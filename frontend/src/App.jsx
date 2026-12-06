@@ -69,6 +69,11 @@ import SuppliersPage from './pages/intel/SuppliersPage';
 import SupplierDetailPage from './pages/intel/SupplierDetailPage';
 import StrategyLandingPage from './pages/strategy/StrategyLandingPage';
 import StrategyCategoryPage from './pages/strategy/StrategyCategoryPage';
+import OptionsPage from './pages/strategy/OptionsPage';
+import SourcingList from './pages/sourcing/SourcingList';
+import NewRequest from './pages/sourcing/NewRequest';
+import RequestPage from './pages/sourcing/RequestPage';
+import WatchlistPage from './pages/watchlist/WatchlistPage';
 import { useAuth } from './AuthContext';
 
 // The legacy brief page left the Negotiation journey and had no link to prep;
@@ -260,8 +265,16 @@ export default function App() {
                     product to the same combo and reports how it got there. */}
                 <Route path="/intelligence/combo/:templateId/:region" element={<IntelligenceComboArea />} />
                 <Route path="/strategy" element={<StrategyLandingPage />} />
+                {/* Profiles round (C2): options across categories. */}
+                <Route path="/strategy/options" element={<OptionsPage />} />
                 <Route path="/strategy/:slug" element={<StrategyCategoryPage />} />
                 <Route path="/strategy/:slug/plan" element={<StrategyPlanPage />} />
+                {/* New sourcing (profiles round, Phase B): the team's sourcing requests. */}
+                <Route path="/sourcing" element={<SourcingList />} />
+                <Route path="/sourcing/new" element={<NewRequest />} />
+                <Route path="/sourcing/:id" element={<RequestPage />} />
+                {/* Company watchlist (profiles round, Phase C1): companies the team follows. */}
+                <Route path="/watchlist" element={<WatchlistPage />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFound />} />

@@ -68,6 +68,11 @@ from app.models.index_refresh import (
 from app.models.live_conversion import ReportLiveConversion
 from app.models.search_profile import SearchProfile
 from app.models.news import NewsFeed, NewsItem, NewsRun
+from app.models.sourcing import (
+    SourcingRequest, SourcingRequestSupplier, SupplierApproval, SupplierContact,
+    SupplierDocument, SupplierInteraction,
+)
+from app.models.watchlist import WatchedCompany, WatchedCompanyEvent
 
 __all__ = [
     "ReportLiveConversion",
@@ -183,4 +188,12 @@ __all__ = [
     "NewsRun",
     "NewsItem",
     "NewsFeed",
+    "SourcingRequest",
+    "SourcingRequestSupplier",
+    "SupplierApproval",
+    "SupplierDocument",
+    "SupplierContact",
+    "SupplierInteraction",
+    "WatchedCompany",
+    "WatchedCompanyEvent",
 ]

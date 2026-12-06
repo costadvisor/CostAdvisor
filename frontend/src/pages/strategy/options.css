@@ -1,0 +1,98 @@
+/* Strategic options across the portfolio (profiles round, Dec 2026, C2):
+ * /strategy/options and the Portfolio overview's "Options across
+ * categories". Theme tokens only, so light and dark both read. */
+
+.sx .ix-panel + .ix-panel { margin-top: 16px; }
+.sx-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.sx-filters .ix-select { min-width: 0; max-width: 100%; }
+
+.sx-chart .ix-bubble-wrap { justify-content: center; gap: 28px; }
+/* Not chosen: faded, but the number stays readable. */
+.sx-chart .ix-bubble.is-dim { opacity: .5; }
+.sx-chart .ix-legend.vertical { max-width: 260px; }
+.sx-note { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 10px 0 0; }
+.sx-empty { font-size: 12.5px; color: var(--text-secondary); margin: 4px 0; }
+.sx-muted { color: var(--muted); }
+.sx-overdue { color: var(--accent2); font-weight: 600; }
+
+/* The table, grouped by category. */
+.sx-table-wrap { position: relative; overflow-x: auto; max-width: 100%; }
+.sx-table { min-width: 620px; }
+.sx-table th.sx-col-ref, .sx-table td.sx-col-ref { width: 36px; padding-right: 0; }
+.sx-table td { vertical-align: top; }
+.sx-table td.num { font-family: var(--font-mono); font-size: 12px; }
+.sx-col-lever { min-width: 260px; }
+.sx-col-lever a { color: var(--text); font-weight: 600; text-decoration: none; line-height: 1.4; }
+.sx-col-lever a:hover { color: var(--accent4); text-decoration: underline; }
+.sx-sub { display: block; font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+.sx-col-acts { font-size: 11.5px; white-space: nowrap; }
+.sx-table tr.is-selected td { background: var(--surface2); }
+.sx-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--cat, var(--accent)); }
+.sx-ref {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; color: var(--ix-on-palette, #fff); background: var(--cat, var(--accent4));
+}
+tr:not(.is-chosen) .sx-ref { background: color-mix(in srgb, var(--cat, var(--accent4)) 35%, var(--surface)); color: var(--text); }
+.sx-chosen {
+  display: inline-block; margin-left: 6px; font-size: 9.5px; font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--accent); vertical-align: middle;
+}
+.sx-group-row td { background: var(--surface2); border-top: 1px solid var(--border); padding-top: 10px; padding-bottom: 10px; }
+.ix-table tbody tr.sx-group-row:hover td { background: var(--surface2); }
+.sx-cat-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.sx-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; align-self: center; }
+.sx-cat-name { font-size: 13px; font-weight: 700; color: var(--text); text-decoration: none; }
+.sx-cat-name:hover { color: var(--accent4); text-decoration: underline; }
+.sx-cat-meta { font-size: 11px; color: var(--text-secondary); }
+.sx-cat-count { font-size: 10.5px; color: var(--muted); margin-left: auto; }
+.sx-none td { font-size: 11.5px; color: var(--muted); }
+.sx-none a { color: var(--accent4); }
+
+@media (max-width: 640px) {
+  .sx-cat-count { margin-left: 0; width: 100%; }
+  .sx-chart .ix-legend.vertical { max-width: none; }
+  /* Phones: each lever is a small card (number, lever, then status, scores
+     and actions), so nothing scrolls sideways. */
+  .sx-table { min-width: 0; }
+  .sx-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sx-table tbody, .sx-table td { display: block; }
+  .sx-table tr { display: block; }
+  .sx-table tr.is-clickable {
+    display: grid; grid-template-columns: 34px auto auto minmax(0, 1fr);
+    grid-template-areas: "ref lever lever lever" "ref status status status" "ref impact ease acts";
+    column-gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--row-divider);
+  }
+  .sx-table tr.is-clickable td { border: 0; padding: 0; }
+  .sx-table td.sx-col-ref { grid-area: ref; width: auto; }
+  .sx-table td.sx-col-lever { grid-area: lever; min-width: 0; }
+  .sx-table td.sx-col-status { grid-area: status; margin: 6px 0 4px; }
+  .sx-table td.sx-col-impact { grid-area: impact; text-align: left; }
+  .sx-table td.sx-col-ease { grid-area: ease; text-align: left; }
+  .sx-table td.sx-col-acts { grid-area: acts; white-space: normal; }
+  .sx-table td.sx-col-impact::before, .sx-table td.sx-col-ease::before {
+    content: attr(data-label) " "; font-family: var(--font-body); font-size: 10.5px; color: var(--muted);
+  }
+}
+
+/* ── Portfolio overview: "Options across categories" ─────────────────────── */
+.sxo-grid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 1.6fr); gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .sxo-grid { grid-template-columns: minmax(0, 1fr); } }
+.sxo-h3 { font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.sxo-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface2); margin: 0 0 10px; }
+.sxo-bar > span { display: block; height: 100%; }
+.sxo-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.sxo-counts li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center; color: var(--text-secondary); }
+.sxo-counts b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.sxo-key { width: 10px; height: 10px; border-radius: 3px; }
+.sxo-top { list-style: none; margin: 0; padding: 0; }
+.sxo-top li + li { border-top: 1px solid var(--row-divider, var(--border)); }
+.sxo-top-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; }
+.sxo-top-row .sx-dot { align-self: baseline; transform: translateY(1px); }
+.sxo-top-title { color: var(--text); font-weight: 600; font-size: 12.5px; text-decoration: none; line-height: 1.4; }
+.sxo-top-title:hover { color: var(--accent4); text-decoration: underline; }
+.sxo-top-score { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; }
+.sxo-foot { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .sxo-top-row { grid-template-columns: 10px minmax(0, 1fr); row-gap: 2px; }
+  .sxo-top-score { grid-column: 2; }
+}

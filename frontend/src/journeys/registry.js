@@ -19,7 +19,7 @@
  * the guided start, not which tools are on the bar, so nothing a buyer had on
  * staging's top menu is hidden. The rest of staging's menus sit under More. */
 export const MAIN_MENU = ['indexes', 'portfolio', 'monitor', 'forecast', 'negotiate', 'strategy', 'catalogue'];
-export const MORE_MENU = ['suppliers', 'contracts', 'recipes', 'alerts', 'price-lists', 'lines', 'producers', 'industries', 'team'];
+export const MORE_MENU = ['suppliers', 'sourcing', 'watchlist', 'contracts', 'recipes', 'alerts', 'price-lists', 'lines', 'producers', 'industries', 'team'];
 
 export const JOURNEYS = {
   manage_products: {

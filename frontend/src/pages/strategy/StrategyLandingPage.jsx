@@ -110,12 +110,19 @@ export default function StrategyLandingPage() {
     <PageHeader
       title="Strategy"
       subtitle="Category strategies for the products in the portfolio, with their action plans."
-      actions={suggested.length > 0 ? (
-        <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={toSuggestions}
-          title="Start a strategy from the playbooks the portfolio reaches">
-          + Add category
-        </button>
-      ) : null}
+      actions={(
+        <>
+          {adopted.length > 0 && (
+            <Link className="ca-btn ca-btn-ghost ca-btn-sm" to="/strategy/options">Options across categories</Link>
+          )}
+          {suggested.length > 0 && (
+            <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={toSuggestions}
+              title="Start a strategy from the playbooks the portfolio reaches">
+              + Add category
+            </button>
+          )}
+        </>
+      )}
     >
       {counts.length > 0 && (
         <div className="ix-page-sub st-counts">

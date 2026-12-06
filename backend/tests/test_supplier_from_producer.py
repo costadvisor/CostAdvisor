@@ -136,3 +136,23 @@ def test_a_member_cannot_add(client_as, tenant_a, user_factory, db, lib):
 def test_another_team_cannot_add_to_this_one(client_as, tenant_a, tenant_b, db, lib):
     assert _post(client_as(tenant_b), tenant_a, lib["maker"].id).status_code == 403
     assert db.query(Supplier).filter(Supplier.producer_id == lib["maker"].id).count() == 0
+
+
+def test_rows_on_sourcing_requests_point_at_the_new_supplier(client_as, tenant_a, db, lib):
+    """A Library producer invited to a sourcing request before it was a team
+    supplier: "Add as supplier" points that request row at the new supplier, so
+    the request page and the supplier record agree without a second lookup."""
+    from app.database import bypass_rls_var
+    from app.models.sourcing import SourcingRequestSupplier
+    c = client_as(tenant_a)
+    q = {"team_id": str(tenant_a["team_id"])}
+    req = c.post("/api/sourcing/requests", params=q, json={"title": f"Req {lib['tag']}"}).json()
+    row = c.post(f"/api/sourcing/requests/{req['id']}/suppliers", params=q,
+                 json={"producer_id": str(lib["maker"].id)}).json()
+    assert row["supplier_id"] is None
+    sup = _post(c, tenant_a, lib["maker"].id).json()["supplier"]
+    bypass_rls_var.set(True)
+    db.expire_all()
+    assert db.get(SourcingRequestSupplier, uuid.UUID(row["id"])).supplier_id == sup["id"]
+    detail = c.get(f"/api/sourcing/requests/{req['id']}", params=q).json()
+    assert detail["suppliers"][0]["supplier_id"] == sup["id"]

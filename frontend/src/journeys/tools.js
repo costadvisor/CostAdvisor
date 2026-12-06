@@ -64,6 +64,8 @@ export const TOOLS = [
 
   // Plan & act
   { key: 'strategy', label: 'Strategy', path: '/strategy', group: 'plan', desc: 'Category strategy: analysis, spend, opportunities and actions', needs: ['team'] },
+  { key: 'sourcing', label: 'Sourcing requests', path: '/sourcing', group: 'plan', desc: 'Requests for information, samples and quotes; quotes side by side and the award', needs: ['team'] },
+  { key: 'watchlist', label: 'Watchlist', path: '/watchlist', group: 'plan', desc: 'Competitors, startups and producers the team follows, with their events', needs: ['team'] },
 
   // Team & account
   { key: 'team', label: 'Team', path: '/team', group: 'team', desc: 'Members, invitations, roles and data sources' },

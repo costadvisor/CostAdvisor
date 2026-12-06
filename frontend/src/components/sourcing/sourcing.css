@@ -1,0 +1,41 @@
+/* New sourcing: the stage strips.
+ * Theme tokens only. Prefix `srq-`. */
+
+/* One supplier's strip: four bars with their step names, then the stage word. */
+.srq-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.srq-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(34px, 1fr)); gap: 3px; flex: 0 1 220px; min-width: 150px; }
+.srq-strip.is-compact .srq-steps { flex-basis: 96px; min-width: 80px; grid-template-columns: repeat(4, minmax(16px, 1fr)); }
+.srq-step { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.srq-step-bar {
+  display: block; height: 6px; border-radius: 3px;
+  background: var(--surface3, var(--surface2)); border: 1px solid var(--border);
+}
+.srq-step.is-done .srq-step-bar { background: var(--accent4); border-color: var(--accent4); }
+.srq-step.is-half .srq-step-bar {
+  background: linear-gradient(90deg, var(--accent4) 50%, var(--surface3, var(--surface2)) 50%);
+  border-color: var(--accent4);
+}
+.srq-step-label { font-size: 9.5px; color: var(--muted); letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srq-step.is-now .srq-step-label { color: var(--text); font-weight: 700; }
+.srq-stage-word { font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.srq-strip.is-ended .srq-step-bar { background: var(--surface2); border-style: dashed; }
+.srq-stage-word.is-ended { color: var(--text-secondary); }
+.srq-stage-word.is-ended::before { content: '× '; color: var(--muted); }
+
+/* One request's strip: suppliers per step, then who ended their part. */
+.srq-rstrip { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.srq-rsteps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; flex: 0 1 280px; min-width: 200px; }
+.srq-rstep {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 4px; min-width: 0;
+  padding: 3px 6px; border-radius: 4px; font-size: 10px; line-height: 1.3;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+}
+.srq-rstep.passed { background: color-mix(in srgb, var(--accent4) 10%, var(--surface2)); }
+.srq-rstep.has {
+  background: color-mix(in srgb, var(--accent4) 22%, var(--surface)); border-color: color-mix(in srgb, var(--accent4) 55%, transparent);
+  color: var(--text);
+}
+.srq-rstep-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srq-rstep-n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; }
+.srq-rstep:not(.has) .srq-rstep-n { font-weight: 400; }
+.srq-rstrip-ended { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }

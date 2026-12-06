@@ -6,9 +6,13 @@
  * by quarter (the old Purchases page), contracts and notice dates, the
  * grade, and the Library profile of the producer this supplier is.
  *
+ * Below them, the supplier record (profiles round, Phase B): approvals by
+ * product and site, trust & documents, contacts and the contact log, and the
+ * sourcing requests it is on (SupplierRecord.jsx).
+ *
  * One request for the supplier (GET /api/suppliers/{id}, the same row My
  * suppliers shows), plus the existing endpoints for prices by quarter and
- * the Library profile. */
+ * the Library profile, and the record's own (loaded apart). */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
@@ -24,23 +28,10 @@ import LibraryProfile from './LibraryProfile';
 import LinesTable from './LinesTable';
 import ProducerLink from './ProducerLink';
 import QuarterPrices from './QuarterPrices';
+import Section from './Section';
+import SupplierRecord, { RecordNav, useSupplierRecord } from './SupplierRecord';
 import '../../styles/j-lists.css';
 import './supplier-page.css';
-
-function Section({ id, title, sub, tools, children }) {
-  return (
-    <section className="sp-section" id={id} aria-labelledby={`${id}-h`}>
-      <div className="sp-section-head">
-        <div>
-          <h2 className="sp-section-title" id={`${id}-h`}>{title}</h2>
-          {sub && <p className="sp-section-sub">{sub}</p>}
-        </div>
-        {tools && <div className="sp-section-tools">{tools}</div>}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /* Spend by line, the chart before the table: bar length is the line's spend
  * over the last four quarters; red marks a line above threshold, amber one
@@ -132,11 +123,14 @@ export default function SupplierPage() {
     .then(({ data: d }) => { setData(d); setError(null); })
     .catch((err) => { setStatus(err?.response?.status); setError(formatApiError(err)); }), [supplierId]);
   useEffect(() => { setData(null); setStatus(null); load(); }, [load]);
+  const rec = useSupplierRecord(supplierId, data?.team_id);
 
   // Old links (/suppliers/:id/purchases) land on #prices: scroll once the
   // page is in, once per supplier and hash, so a reload after a save does
-  // not jump back to the section top.
+  // not jump back to the section top. The record's sections (#documents,
+  // #contact…) come in with the record, so it tries again then.
   const loaded = !!data;
+  const recordIn = !!rec.record && !!rec.vocab;
   const scrolledFor = useRef(null);
   useEffect(() => {
     const key = `${supplierId}${hash}`;
@@ -146,7 +140,7 @@ export default function SupplierPage() {
       el.scrollIntoView({ block: 'start' });
       scrolledFor.current = key;
     }
-  }, [loaded, hash, supplierId]);
+  }, [loaded, recordIn, hash, supplierId]);
 
   const s = data?.supplier;
   const ourPids = useMemo(() => (s?.lines || []).map((ln) => ln.library_pid).filter(Boolean), [s]);
@@ -201,6 +195,20 @@ export default function SupplierPage() {
       });
       return;
     }
+    // The supplier record would go with it: the server refuses (409), so say
+    // so before asking.
+    const r = rec.record;
+    const held = r ? [
+      [r.approvals.length, 'approval', 'approvals'], [r.documents.length, 'document', 'documents'],
+      [r.contacts.length, 'contact', 'contacts'], [r.interactions.length, 'contact log entry', 'contact log entries'],
+    ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`) : [];
+    if (held.length) {
+      showAlert({
+        title: `${s.name} has a supplier record`,
+        message: `${held.join(', ')}. Remove them on this page before deleting the supplier.`,
+      });
+      return;
+    }
     const ok = await confirm({
       title: `Delete ${s.name}?`,
       message: 'Contracts with this supplier keep their terms but no longer name it.',
@@ -229,6 +237,7 @@ export default function SupplierPage() {
                 ? <>Probably <b>{s.producer_link.suggestion.name}</b> in the Library, <a href="#library">not confirmed yet</a></>
                 : <>Not linked to a Library producer yet.{rights.link && <> <a href="#library">Link it</a></>}</>}
           </div>
+          <RecordNav record={rec.record} />
         </div>
       </div>
 
@@ -296,6 +305,8 @@ export default function SupplierPage() {
           <div style={{ marginTop: 12 }}><LibraryProfile producerId={s.producer.id} ourPids={ourPids} /></div>
         )}
       </Section>
+
+      <SupplierRecord supplier={s} teamId={data.team_id} showPrices={rights.costing && s.lines.length > 0} state={rec} />
 
       <div className="sp-tools">
         <div className="sp-tools-group">

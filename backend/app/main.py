@@ -26,7 +26,9 @@ from app.routers import (
     intelligence, support, index_validation,
     intel_catalogue, intel_reference, strategy, taxonomy, series_health,
     recipe_line_audit, refresh_monitor, live_values, staleness, news,
+    sourcing, supplier_records, watchlist,
 )
+from app.routers import strategy_options
 # Imported for its side effect: registers the before_flush listener that
 # auto-registers region codes so the region FK never rejects a user write.
 from app.services import regions as _region_events  # noqa: F401
@@ -109,6 +111,10 @@ app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(teams.router, prefix="/api/teams", tags=["teams"])
 app.include_router(regions.router, prefix="/api/regions", tags=["regions"])
 app.include_router(suppliers.router, prefix="/api/suppliers", tags=["suppliers"])
+# New sourcing (profiles round, Phase B): supplier records sit under /api/suppliers/{id}/...
+app.include_router(supplier_records.router, prefix="/api/suppliers", tags=["supplier-records"])
+app.include_router(sourcing.router, prefix="/api/sourcing", tags=["sourcing"])
+app.include_router(watchlist.router, prefix="/api/watchlist", tags=["watchlist"])
 app.include_router(products.router, prefix="/api/products", tags=["products"])
 app.include_router(cost_models.router, prefix="/api/cost-models", tags=["cost-models"])
 app.include_router(collaboration.router, prefix="/api/cost-models", tags=["collaboration"])
@@ -127,6 +133,7 @@ app.include_router(intel_catalogue.router, prefix="/api/intel", tags=["intel"])
 app.include_router(intel_reference.router, prefix="/api/intel", tags=["intel"])
 app.include_router(taxonomy.router, prefix="/api/taxonomy", tags=["taxonomy"])
 app.include_router(strategy.router, prefix="/api/strategy", tags=["strategy"])
+app.include_router(strategy_options.router, prefix="/api/strategy", tags=["strategy"])
 # Wave 4 monthly news (SCRUM-213+): search profiles, later the sweep + editor queue.
 app.include_router(news.router, prefix="/api/news", tags=["news"])
 app.include_router(indexes.router, prefix="/api/indexes", tags=["indexes"])

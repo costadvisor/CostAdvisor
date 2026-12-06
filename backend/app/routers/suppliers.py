@@ -12,6 +12,7 @@ from app.models.supplier import Supplier
 from app.models.cost_model import CostModel
 from app.models.price_data import ActualPrice
 from app.models.actual_volume import ActualVolume
+from app.models.sourcing import SupplierApproval, SupplierContact, SupplierDocument, SupplierInteraction
 from app.models.supplier_trust import SupplierTrustScore
 from app.routers.auth import get_current_user
 from app.routers.teams import require_team_role
@@ -401,10 +402,23 @@ def add_supplier_from_producer(
         return {"id": s.id, "name": s.name, "country": s.country,
                 "producer_id": str(s.producer_id) if s.producer_id else str(pid)}
 
+    def link_sourcing_rows(supplier_id: int) -> None:
+        """Rows on the team's sourcing requests that invited this producer
+        before it was a supplier now point at the supplier too."""
+        from app.models.sourcing import SourcingRequestSupplier
+        (db.query(SourcingRequestSupplier)
+         .filter(SourcingRequestSupplier.team_id == team_id,
+                 SourcingRequestSupplier.producer_id == pid,
+                 SourcingRequestSupplier.supplier_id.is_(None))
+         .update({"supplier_id": supplier_id}, synchronize_session=False))
+
     pmap = team_producer_map(db, team_id)
     already = sorted(sid for sid, prod in pmap.items() if prod == pid)
     if already:
-        return {"created": False, "supplier": ref(db.get(Supplier, already[0]))}
+        out = ref(db.get(Supplier, already[0]))
+        link_sourcing_rows(already[0])
+        db.commit()
+        return {"created": False, "supplier": out}
 
     card = producer_card(snap, pid)
     name = (card["name"] or "").strip()[:128]
@@ -424,6 +438,7 @@ def add_supplier_from_producer(
     log_event(db, team_id, current_user.id, "link_producer", "supplier", str(supplier.id),
               previous_value={"producer_id": None},
               new_value={"producer_id": str(pid), "source": "library"})
+    link_sourcing_rows(supplier.id)
     out = ref(supplier)
     db.commit()
     response.status_code = 201
@@ -982,6 +997,23 @@ def delete_supplier(
             status_code=409,
             detail=f"{supplier.name} is the supplier of {n_models} cost model{'' if n_models == 1 else 's'}. "
                    "Move them to another supplier (View model > Edit) before deleting it.",
+        )
+    # The supplier record (approvals, documents, contacts, contact log) would
+    # go with it by cascade. Refuse the same way: remove those first.
+    held = []
+    for model, one, many in ((SupplierApproval, "approval", "approvals"),
+                             (SupplierDocument, "document", "documents"),
+                             (SupplierContact, "contact", "contacts"),
+                             (SupplierInteraction, "contact log entry", "contact log entries")):
+        n = (db.query(model)
+             .filter(model.team_id == supplier.team_id, model.supplier_id == supplier.id).count())
+        if n:
+            held.append(f"{n} {one if n == 1 else many}")
+    if held:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{supplier.name} has a supplier record: {', '.join(held)}. "
+                   "Remove them on the supplier page before deleting it.",
         )
     log_event(db, supplier.team_id, current_user.id, "delete", "supplier", str(supplier.id),
               previous_value={"name": supplier.name, "country": supplier.country})
