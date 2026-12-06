@@ -4,7 +4,9 @@ import ActionForm from './ActionForm';
 import { LEVER_STATUSES, SCORES, statusTone, plural } from './OppShared';
 
 /* One opportunity (lever) of the Opportunities tab: number, title, guidance,
- * the team's scoring controls, the objectives it serves and its actions. */
+ * the team's scoring controls, the objectives it serves and its actions.
+ * Restore round (R1): the staging row, plus the playbook's "may be out of
+ * date" note (LIVE-5) and "what it concerns" on a new action. */
 
 const FIELD_LABEL = { applies: 'Applies', ease: 'Ease', savings_score: 'Impact', status: 'Status', notes: 'Notes' };
 
@@ -65,8 +67,8 @@ function Guidance({ text }) {
 }
 
 function LeverRow({
-  lever: l, matches, selected, objectives, members, onPatch, onReset, onDelete, onAddAction, onViewActions,
-  readOnly = false,
+  lever: l, matches, selected, objectives, members, lines = [], onPatch, onReset, onDelete, onAddAction,
+  onViewActions, readOnly = false,
 }) {
   const [adding, setAdding] = useState(false);
   const d = l.defaults;
@@ -104,7 +106,7 @@ function LeverRow({
               Edited
               {!readOnly && (
                 <button type="button" className="so-flag-btn" onClick={() => onReset(l)}
-                  title="Put every field back to the playbook values">Reset</button>
+                  title="Put every field back to the playbook values">Reset to playbook</button>
               )}
             </span>
           )}
@@ -117,6 +119,7 @@ function LeverRow({
         </div>
       </div>
 
+      {l.stale_note && <div className="ix-callout warn so-stale" role="note">{l.stale_note}</div>}
       <Guidance text={l.guidance} />
 
       <fieldset className="so-controls" disabled={readOnly}>
@@ -188,6 +191,7 @@ function LeverRow({
             variant="inline"
             fixedLever={l}
             members={members}
+            lines={lines}
             onCancel={() => setAdding(false)}
             onSubmit={async (body) => { await onAddAction(l, body); setAdding(false); }}
           />

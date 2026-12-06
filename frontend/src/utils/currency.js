@@ -61,13 +61,34 @@ export const fmtNumber = (v, { decimals } = {}) => {
   return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 };
 
-// What "Exposure" means wherever GET /api/portfolio/summary is shown (Dashboard,
-// Monitor, Forecast): the latest gap per unit times every quarter of volume on
-// record. A brief's "Total financial impact" (POST /api/costing/brief) sums each
-// quarter's own gap × that quarter's volume over the brief's period instead, so
-// the two figures differ for the same cost model.
-export const EXPOSURE_NOTE = "Exposure = today's gap per unit (latest actual price − today's should-cost) × all volume on record for the cost model; the per-unit gap when no volume is on record. Only overpaying counts: a product bought under should-cost has no exposure. A negotiation brief's total financial impact is a different figure: each quarter's own gap × that quarter's volume, summed over the brief's period.";
+// THE two money figures (consolidation, Nov 2026; renamed in the restore
+// round). Every money figure a buyer reads is one of these two, labelled.
+//
+// Savings potential = (last price paid − should-cost today) × the volume of
+// the last four quarters with a volume: the figure the J1 home, Portfolio and
+// the brief show. The summary's kpis.total_per_year and Portfolio's
+// totals.money_per_year add the lines priced above should-cost, in the
+// reporting currency.
+export const PER_YEAR_LABEL = 'Savings potential (€/yr)';
+export const PER_YEAR_NOTE = 'Savings potential = (last price paid − should-cost today) × volume over the last four quarters with a volume. Only lines above should-cost add to a total.';
 
-// One summary row's exposure, as the server totals it: money overpaid, never
-// a saving (Math.abs counted underpaying rows as money at stake).
-export const rowExposure = (s) => (s ? Math.max(0, s.cumulative_impact ?? s.gap ?? 0) : 0);
+// Spend = what was paid over those same four quarters: each quarter's price ×
+// that quarter's volume, added up (a quarter with no price recorded adds
+// nothing). One rule on the server (services/product_home.paid_in_window): the
+// product page and the brief read it from line_answer; Portfolio, Suppliers,
+// the supplier page, the categories and the priority matrix from the strategy
+// engine (services/strategy.TeamContext.spend), in the reporting currency.
+export const SPEND_LABEL = 'Spend (last 4 quarters)';
+export const SPEND_NOTE = 'Spend = what was paid over the last four quarters with a volume: each quarter’s price × that quarter’s volume, added up.';
+
+// One summary row's savings potential, overpaid only (a line under
+// should-cost reads 0), in the row's own currency; null with no volume on record.
+export const rowPerYear = (s) => (s && s.per_year != null ? Math.max(0, s.per_year) : null);
+
+// "+16.4%", "−1.0%", "0.0%": a gap % that never prints "-0.0%".
+export const fmtGapPct = (v) => {
+  if (v == null || !Number.isFinite(Number(v))) return '—';
+  const s = Math.abs(Number(v)).toFixed(1);
+  if (Number(s) === 0) return '0.0%';
+  return `${Number(v) < 0 ? '−' : '+'}${s}%`;
+};

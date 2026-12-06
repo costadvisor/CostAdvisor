@@ -1,16 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import api, { formatApiError } from '../api';
 import exportCsv from '../utils/exportCsv';
 import FormulaDetailModal from '../components/FormulaDetailModal';
 import FileUpload from '../components/FileUpload';
 import SheetRoundTripPanel from '../components/SheetRoundTripPanel';
-import { stripReservedFns } from '../utils/formulaFns';
-import NumberInput from '../components/NumberInput';
-import { normalizeVarMap } from '../components/VariableMapEditor';
-import IndexCombo from '../components/IndexCombo';
+import FormulaModal from './formulas/FormulaModal';
+import './formulas/formulas.css';
 
 // SCRUM-78 trust grade → badge treatment. This replaced `catalog_meta.
 // data_confidence`, which the July catalog drop stopped shipping — it is null
@@ -34,7 +33,7 @@ const GRADE_BADGE = {
   },
   blocked: {
     bg: 'var(--danger-bg)', color: 'var(--accent2)', label: 'BLOCKED',
-    title: 'A cost line has no price series behind it at all — this combo cannot be priced from data alone',
+    title: 'A cost line has no price series behind it at all — this formula cannot be priced in that region from data alone',
   },
   unrated: {
     bg: 'var(--neutral-bg)', color: 'var(--muted)', label: 'UNRATED',
@@ -78,25 +77,38 @@ const TIER_TITLE = {
   blocked: 'An input has no viable free source (subscription-only) — this formula cannot be priced without licensed data',
 };
 
+/* /formulas: the formula library (as on staging, 4b5f765). Default formulas
+ * from the catalogue, by family and product line, and the team's own.
+ * Team owners and admins create a team formula (expression or weighted
+ * lines), edit it, copy a default formula into the team, and set prices and
+ * margins per region (the detail view); owners remove. Platform editors
+ * (super admins, a Chemist role) also manage the default formulas, their
+ * price imports and the sheet round-trip. Staff reach the same page at
+ * /staff/recipes. */
 export default function Formulas() {
   const { activeTeamId, user } = useAuth();
   const { addToast } = useToast();
+  const confirm = useConfirm();
 
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [canEditPlatform, setCanEditPlatform] = useState(false);
-  const [canEditTeam, setCanEditTeam] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [detailTemplate, setDetailTemplate] = useState(null);
   const [commodities, setCommodities] = useState([]);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [loadError, setLoadError] = useState(null);
+
+  // Team rights from the membership role: owners and admins edit, owners
+  // remove (the role fallback denies `formulas.delete` to admins).
+  const role = user?.memberships?.find(m => m.team_id === activeTeamId)?.role;
+  const canEditTeam = !!user?.is_super_admin || role === 'owner' || role === 'admin';
+  const canDeleteTeam = !!user?.is_super_admin || role === 'owner';
 
   const platformTemplates = templates.filter(t => !t.team_id);
   const teamTemplates = templates.filter(t => t.team_id);
-  // Platform templates this team has already forked (so we don't offer a duplicate fork).
-  const forkedOriginIds = new Set(teamTemplates.map(t => t.origin_id).filter(Boolean));
+  // Default formulas this team has already copied (so a second copy is not offered).
+  const copiedOriginIds = new Set(teamTemplates.map(t => t.origin_id).filter(Boolean));
 
   const fetchData = async () => {
     if (!activeTeamId) return;
@@ -106,21 +118,16 @@ export default function Formulas() {
       const [tmplRes, permRes, cmRes] = await Promise.all([
         api.get('/api/formulas/', { params: { team_id: activeTeamId } }),
         api.get('/api/formulas/can-edit-platform'),
-        // Full index list (not just has_data) — weighted lines may target
-        // catalog commodities that don't carry values yet.
+        // Full index list (not just has_data): weighted lines may target
+        // catalogue indexes that do not carry values yet.
         api.get('/api/indexes'),
       ]);
       setTemplates(tmplRes.data);
       setCanEditPlatform(permRes.data.can_edit);
       setCommodities(cmRes.data);
-
-      // Team edit: any owner-level check via membership role
-      const meRes = await api.get('/auth/me');
-      const membership = meRes.data?.memberships?.find(m => m.team_id === activeTeamId);
-      setCanEditTeam(membership?.role === 'owner' || membership?.role === 'admin');
     } catch (e) {
       // Said, not swallowed: an empty library and a failed load look the same.
-      setLoadError(formatApiError(e) || 'Could not load the formula library.');
+      setLoadError(formatApiError(e) || 'Could not load the formulas.');
     } finally {
       setLoading(false);
     }
@@ -128,30 +135,35 @@ export default function Formulas() {
 
   useEffect(() => { fetchData(); }, [activeTeamId]);
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (t) => {
+    const ok = await confirm({
+      title: `Delete ${t.name}?`,
+      message: 'This cannot be undone. Cost models made from it keep their lines, but stop following it.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await api.delete(`/api/formulas/${id}`);
-      setTemplates(prev => prev.filter(t => t.id !== id));
+      await api.delete(`/api/formulas/${t.id}`);
+      setTemplates(prev => prev.filter(x => x.id !== t.id));
       addToast('Formula deleted', 'success');
     } catch (e) {
-      addToast(e?.response?.data?.detail || 'Delete failed', 'error');
-    } finally {
-      setConfirmDeleteId(null);
+      addToast(formatApiError(e) || 'Delete failed', 'error');
     }
   };
 
-  const handleFork = async (id) => {
+  const handleCopy = async (id) => {
     try {
       await api.post(`/api/formulas/${id}/fork`, { team_id: activeTeamId });
-      addToast('Forked into your team — edit it under Team Formulas.', 'success');
+      addToast('Copied to team formulas', 'success');
       fetchData();
     } catch (e) {
-      addToast(e?.response?.data?.detail || 'Fork failed', 'error');
+      addToast(formatApiError(e) || 'Copy failed', 'error');
     }
   };
 
-  const openCreate = (isPlatform) => {
-    setEditingTemplate({ _new: true, _platform: isPlatform });
+  const openCreate = () => {
+    setEditingTemplate({ _new: true });
     setShowModal(true);
   };
 
@@ -165,7 +177,7 @@ export default function Formulas() {
       const idx = prev.findIndex(t => t.id === saved.id);
       if (idx >= 0) {
         const next = [...prev];
-        next[idx] = saved;
+        next[idx] = { ...prev[idx], ...saved };
         return next;
       }
       return [...prev, saved];
@@ -186,16 +198,14 @@ export default function Formulas() {
 
   return (
     <div className="ca-page">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
+      <div className="fml-head">
         <div>
-          <h1 className="ca-h1">Formula Library</h1>
-          <p className="ca-subtitle" style={{ marginBottom: 0 }}>
-            Reusable advanced formula templates for cost models
-          </p>
+          <h1 className="ca-h1">Formulas</h1>
+          <p className="ca-subtitle">Default formulas for every team, and team formulas visible only to this team.</p>
         </div>
         {(canEditTeam || canEditPlatform) && (
-          <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => openCreate(false)}>
-            + Add Formula
+          <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={openCreate}>
+            {canEditTeam ? 'New team formula' : 'New formula'}
           </button>
         )}
       </div>
@@ -205,73 +215,35 @@ export default function Formulas() {
       ) : loadError ? (
         <div className="ca-card" style={{ color: 'var(--accent2)' }}>
           {loadError}{' '}
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={fetchData}>Retry</button>
+          <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={fetchData}>Retry</button>
         </div>
       ) : (
         <>
+          {/* The team's own first: the default library below is long. */}
+          <FormulaSection
+            title="Team formulas"
+            subtitle="Visible only to this team"
+            empty="No team formulas yet."
+            rows={teamTemplates}
+            canEdit={canEditTeam}
+            canDelete={canDeleteTeam}
+            onEdit={openEdit}
+            onDelete={handleDelete}
+            onOpen={setDetailTemplate}
+          />
+
           <CatalogSection
             rows={platformTemplates}
             canEdit={canEditPlatform}
-            canFork={canEditTeam}
-            forkedOriginIds={forkedOriginIds}
-            onFork={handleFork}
+            canDelete={canEditPlatform}
+            canCopy={canEditTeam}
+            copiedOriginIds={copiedOriginIds}
+            onCopy={handleCopy}
             onEdit={openEdit}
-            onDelete={id => setConfirmDeleteId(id)}
+            onDelete={handleDelete}
             onOpen={setDetailTemplate}
           />
-
-          <FormulaSection
-            title="Team Formulas"
-            subtitle="Managed by your team — visible only to your team"
-            rows={teamTemplates}
-            canEdit={canEditTeam}
-            onEdit={openEdit}
-            onDelete={id => setConfirmDeleteId(id)}
-            onOpen={setDetailTemplate}
-          />
-
-          {platformTemplates.length === 0 && teamTemplates.length === 0 && (
-            <div style={{
-              marginTop: 40, padding: 40, textAlign: 'center',
-              border: '1px dashed var(--border)', borderRadius: 12,
-              color: 'var(--muted)', fontSize: 13,
-            }}>
-              No formulas yet.
-              {(canEditPlatform || canEditTeam) && (
-                <span> Use the buttons above to create your first template.</span>
-              )}
-            </div>
-          )}
         </>
-      )}
-
-      {confirmDeleteId && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
-        }}>
-          <div style={{
-            background: 'var(--surface)', borderRadius: 12, padding: 28,
-            minWidth: 320, boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
-          }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Delete formula?</div>
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 20 }}>
-              This cannot be undone. Cost models using this expression will keep their saved values.
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setConfirmDeleteId(null)}>
-                Cancel
-              </button>
-              <button
-                className="ca-btn ca-btn-sm"
-                style={{ background: 'var(--accent2)', color: '#fff', border: 'none' }}
-                onClick={() => handleDelete(confirmDeleteId)}
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {showModal && (
@@ -346,12 +318,12 @@ function NameButton({ template, onOpen }) {
   return (
     <button
       onClick={() => onOpen(template)}
-      title="View weighted recipe & regional pricing"
+      title="Lines, prices and margins by region"
       style={{
         background: 'none', border: 'none', padding: 0, cursor: 'pointer',
         color: 'var(--text)', fontWeight: 600, fontSize: 12, textAlign: 'left',
         fontFamily: 'inherit',
-        // Persistent muted underline: the name is the door to the recipe —
+        // Persistent muted underline: the name is the door to the formula —
         // it has to read as a link, not as plain text.
         textDecoration: 'underline',
         textDecorationColor: 'var(--border-light)',
@@ -365,7 +337,7 @@ function NameButton({ template, onOpen }) {
   );
 }
 
-function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = false, forkedOriginIds, onFork }) {
+function CatalogSection({ rows, canEdit, canDelete, onEdit, onDelete, onOpen, canCopy = false, copiedOriginIds, onCopy }) {
   // Search and grade live in the URL, so Back from a formula (or a reload)
   // returns to the same filtered list.
   const [params, setParams] = useSearchParams();
@@ -460,7 +432,7 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
   const handleExport = () => {
     exportCsv(
       'formulas_default_catalog.csv',
-      ['Family', SUBFAMILY_LABEL, 'Product line', 'Formula', 'Code', 'Trust grade', 'Combos needing review', 'Coverage', 'Regions'],
+      ['Family', SUBFAMILY_LABEL, 'Product line', 'Formula', 'Code', 'Trust grade', 'Regions needing review', 'Coverage', 'Regions'],
       families.flatMap(fam => fam.lines.flatMap(ln =>
         ln.rows.map(t => [
           fam.name, ln.sub || '', ln.label, t.name, t.code,
@@ -475,37 +447,35 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
   if (catalogRows.length === 0 && otherRows.length === 0 && !canEdit) return null;
 
   return (
-    <div style={{ marginBottom: 32 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
+    <div className="fml-section">
+      <div className="fml-section-head">
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Default Formulas</div>
-          <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-            Managed by platform Chemists and Super Admins — visible to all teams
-          </div>
+          <div className="fml-section-title">Default formulas</div>
+          <div className="fml-section-sub">Maintained by CostAdvisor. Visible to every team.</div>
           {catalogRows.length > 0 && (
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>
+            <div className="fml-counts">
               {families.length} families · {shown} formulas
               {reviewTotal > 0 && (
-                <span style={{ color: 'var(--accent3)' }}> · {reviewTotal} combo{reviewTotal === 1 ? '' : 's'} pending expert review</span>
+                <span className="is-review"> · {reviewTotal} region{reviewTotal === 1 ? '' : 's'} pending expert review</span>
               )}
             </div>
           )}
         </div>
         {catalogRows.length > 0 && (
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="fml-tools">
             {canEdit && (
-              <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }}
+              <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }}
                 onClick={() => setShowPriceImport(v => !v)}>
-                Import Prices
+                Import prices
               </button>
             )}
             {canEdit && (
-              <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }}
+              <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }}
                 onClick={() => setShowRoundTrip(v => !v)}>
-                Review &amp; Apply Price Changes
+                Review price changes
               </button>
             )}
-            <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }} onClick={handleExport}>
+            <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }} onClick={handleExport}>
               Export CSV
             </button>
           </div>
@@ -521,8 +491,8 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
             Import base-price anchors
           </div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8 }}>
-            Columns: formula, region, base_price — optional currency, base_period (Q1-2025), margin_pct.
-            Rows attach to existing combos only; recipes and review state are never touched.
+            Columns: formula, region, base_price; optional currency, base_period (Q1-2025), margin_pct.
+            Rows attach to existing regions only. Lines and review state are not changed.
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
             <FileUpload endpoint="/api/formulas/coverage/upload" />
@@ -585,31 +555,20 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
       )}
 
       {catalogRows.length === 0 ? (
-        <div style={{
-          padding: '20px 16px', border: '1px dashed var(--border)',
-          borderRadius: 8, fontSize: 12, color: 'var(--muted)', textAlign: 'center',
-        }}>
-          No default formulas yet.
-        </div>
+        <div className="fml-empty">No default formulas yet.</div>
       ) : families.length === 0 ? (
-        <div style={{
-          padding: '20px 16px', border: '1px dashed var(--border)',
-          borderRadius: 8, fontSize: 12, color: 'var(--muted)', textAlign: 'center',
-        }}>
+        <div className="fml-empty">
           No formulas match {q ? <>“{query.trim()}”</> : 'this filter'}.
         </div>
       ) : (
-        <div className="ca-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="ca-card fml-table-wrap" style={{ padding: 0 }}>
           {families.map((fam, fi) => (
             <div key={fam.key} style={{ borderTop: fi > 0 ? '1px solid var(--border)' : 'none' }}>
               <button
                 onClick={() => toggle(fam.key)}
                 aria-expanded={isOpen(fam)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10, width: '100%',
-                  padding: '11px 16px', background: 'transparent', border: 'none',
-                  cursor: 'pointer', textAlign: 'left', color: 'var(--text)',
-                }}
+                type="button"
+                className="fml-fam"
               >
                 <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"
                   style={{
@@ -619,7 +578,7 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
                   <path d="M3 1l4 4-4 4" fill="none" stroke="var(--text-secondary)" strokeWidth="1.5" />
                 </svg>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{fam.name}</span>
-                <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-secondary)', fontFamily: "'JetBrains Mono', monospace", whiteSpace: 'nowrap' }}>
+                <span className="fml-fam-count">
                   {fam.lineCount} product line{fam.lineCount === 1 ? '' : 's'} · {fam.count} formulas
                   {fam.review > 0 && <span style={{ color: 'var(--accent3)' }}> · {fam.review} review</span>}
                 </span>
@@ -630,8 +589,8 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
                   <tbody>
                     {fam.lines.map(ln => (
                       <LineRows key={ln.key} line={ln}
-                        canEdit={canEdit} onEdit={onEdit} onDelete={onDelete} onOpen={onOpen}
-                        canFork={canFork} forkedOriginIds={forkedOriginIds} onFork={onFork} />
+                        canEdit={canEdit} canDelete={canDelete} onEdit={onEdit} onDelete={onDelete} onOpen={onOpen}
+                        canCopy={canCopy} copiedOriginIds={copiedOriginIds} onCopy={onCopy} />
                     ))}
                   </tbody>
                 </table>
@@ -644,16 +603,17 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
       {otherRows.length > 0 && (
         <div style={{ marginTop: 16 }}>
           <FormulaSection
-            title="Other platform formulas"
-            subtitle="Hand-authored templates outside the catalog taxonomy"
+            title="Other default formulas"
+            subtitle="Outside the product families"
             rows={otherRows}
             canEdit={canEdit}
+            canDelete={canDelete}
             onEdit={onEdit}
             onDelete={onDelete}
             onOpen={onOpen}
-            canFork={canFork}
-            forkedOriginIds={forkedOriginIds}
-            onFork={onFork}
+            canCopy={canCopy}
+            copiedOriginIds={copiedOriginIds}
+            onCopy={onCopy}
           />
         </div>
       )}
@@ -661,8 +621,8 @@ function CatalogSection({ rows, canEdit, onEdit, onDelete, onOpen, canFork = fal
   );
 }
 
-function LineRows({ line, canEdit, onEdit, onDelete, onOpen, canFork = false, forkedOriginIds, onFork }) {
-  const showActions = canEdit || canFork;
+function LineRows({ line, canEdit, canDelete, onEdit, onDelete, onOpen, canCopy = false, copiedOriginIds, onCopy }) {
+  const showActions = canEdit || canCopy;
   return (
     <>
       <tr>
@@ -684,13 +644,8 @@ function LineRows({ line, canEdit, onEdit, onDelete, onOpen, canFork = false, fo
             <NameButton template={t} onOpen={onOpen} />
           </td>
           <td style={{ width: 130 }}>
-            <span style={{
-              fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
-              color: 'var(--text-secondary)', background: 'var(--surface2)',
-              padding: '2px 7px', borderRadius: 4, whiteSpace: 'nowrap',
-            }}>
-              {t.code}
-            </span>
+            {/* The code opens the product's page on its Formula tab. */}
+            <ProductCode code={t.code} />
           </td>
           <td style={{ width: 110 }}>
             <TrustBadge summary={t.trust_summary} />
@@ -712,21 +667,8 @@ function LineRows({ line, canEdit, onEdit, onDelete, onOpen, canFork = false, fo
           </td>
           {showActions && (
             <td style={{ width: 160, textAlign: 'center' }}>
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                {canEdit && (
-                  <>
-                    <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => onEdit(t)}>Edit</button>
-                    <button className="ca-btn ca-btn-ghost ca-btn-sm"
-                      style={{ color: 'var(--accent2)', borderColor: 'var(--accent2)' }}
-                      onClick={() => onDelete(t.id)}>Delete</button>
-                  </>
-                )}
-                {canFork && (
-                  forkedOriginIds?.has(t.id)
-                    ? <span className="ca-badge" style={{ background: 'var(--neutral-bg)', color: 'var(--muted)' }}>Forked</span>
-                    : <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => onFork(t.id)} title="Copy into your team as an editable formula">Fork</button>
-                )}
-              </div>
+              <RowActions t={t} canEdit={canEdit} canDelete={canDelete} onEdit={onEdit} onDelete={onDelete}
+                canCopy={canCopy} copiedOriginIds={copiedOriginIds} onCopy={onCopy} />
             </td>
           )}
         </tr>
@@ -735,8 +677,39 @@ function LineRows({ line, canEdit, onEdit, onDelete, onOpen, canFork = false, fo
   );
 }
 
-function FormulaSection({ title, subtitle, rows, canEdit, onEdit, onDelete, onOpen, canFork = false, forkedOriginIds, onFork }) {
-  const showActions = canEdit || canFork;
+/* Edit and Delete for editors (Delete only where the role may delete);
+ * "Copy to team" on a default formula the team has not copied yet. */
+function RowActions({ t, canEdit, canDelete, onEdit, onDelete, canCopy, copiedOriginIds, onCopy }) {
+  return (
+    <div className="fml-acts">
+      {canEdit && (
+        <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => onEdit(t)}>Edit</button>
+      )}
+      {canDelete && (
+        <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm fml-del" onClick={() => onDelete(t)}>Delete</button>
+      )}
+      {canCopy && (
+        copiedOriginIds?.has(t.id)
+          ? <span className="ca-badge fml-badge-done" title="Already in team formulas">Copied</span>
+          : <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => onCopy(t.id)}
+            title="Copy into team formulas, with its own prices and margins per region">Copy to team</button>
+      )}
+    </div>
+  );
+}
+
+function ProductCode({ code }) {
+  if (!code) return null;
+  return (
+    <Link className="fml-code" to={`/intelligence/products/${encodeURIComponent(code)}?tab=formula`}
+      title="Open the product page, Formula tab">
+      {code}
+    </Link>
+  );
+}
+
+function FormulaSection({ title, subtitle, empty = 'No formulas yet.', rows, canEdit, canDelete, onEdit, onDelete, onOpen, canCopy = false, copiedOriginIds, onCopy }) {
+  const showActions = canEdit || canCopy;
   if (rows.length === 0 && !showActions) return null;
 
   const handleExport = () => {
@@ -754,27 +727,22 @@ function FormulaSection({ title, subtitle, rows, canEdit, onEdit, onDelete, onOp
   };
 
   return (
-    <div style={{ marginBottom: 32 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+    <div className="fml-section">
+      <div className="fml-section-head">
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
-          <div style={{ fontSize: 11, color: 'var(--muted)' }}>{subtitle}</div>
+          <div className="fml-section-title">{title}</div>
+          <div className="fml-section-sub">{subtitle}</div>
         </div>
         {rows.length > 0 && (
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }} onClick={handleExport}>
+          <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 11 }} onClick={handleExport}>
             Export CSV
           </button>
         )}
       </div>
       {rows.length === 0 ? (
-        <div style={{
-          padding: '20px 16px', border: '1px dashed var(--border)',
-          borderRadius: 8, fontSize: 12, color: 'var(--muted)', textAlign: 'center',
-        }}>
-          No formulas yet.
-        </div>
+        <div className="fml-empty">{empty}</div>
       ) : (
-        <div className="ca-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="ca-card fml-table-wrap" style={{ padding: 0 }}>
           <table className="ca-table" style={{ margin: 0 }}>
             <thead>
               <tr>
@@ -791,9 +759,9 @@ function FormulaSection({ title, subtitle, rows, canEdit, onEdit, onDelete, onOp
                   <td>
                     <NameButton template={t} onOpen={onOpen} />
                     {t.origin_id && (
-                      <span className="ca-badge" title="Forked from a platform formula"
-                        style={{ marginLeft: 6, background: 'var(--info-bg)', color: 'var(--accent4)' }}>fork</span>
+                      <span className="ca-badge fml-badge-copy" title="Copy of a default formula">copy</span>
                     )}
+                    {t.code && <> <ProductCode code={t.code} /></>}
                   </td>
                   <td style={{ fontSize: 11, color: 'var(--muted)' }}>{t.description || '—'}</td>
                   <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: 11 }}>
@@ -802,21 +770,8 @@ function FormulaSection({ title, subtitle, rows, canEdit, onEdit, onDelete, onOp
                   <td style={{ fontSize: 11, color: 'var(--muted)' }}>{t.creator_email || '—'}</td>
                   {showActions && (
                     <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                        {canEdit && (
-                          <>
-                            <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => onEdit(t)}>Edit</button>
-                            <button className="ca-btn ca-btn-ghost ca-btn-sm"
-                              style={{ color: 'var(--accent2)', borderColor: 'var(--accent2)' }}
-                              onClick={() => onDelete(t.id)}>Delete</button>
-                          </>
-                        )}
-                        {canFork && (
-                          forkedOriginIds?.has(t.id)
-                            ? <span className="ca-badge" style={{ background: 'var(--neutral-bg)', color: 'var(--muted)' }}>Forked</span>
-                            : <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => onFork(t.id)} title="Copy into your team as an editable formula">Fork</button>
-                        )}
-                      </div>
+                      <RowActions t={t} canEdit={canEdit} canDelete={canDelete} onEdit={onEdit} onDelete={onDelete}
+                        canCopy={canCopy} copiedOriginIds={copiedOriginIds} onCopy={onCopy} />
                     </td>
                   )}
                 </tr>
@@ -825,352 +780,6 @@ function FormulaSection({ title, subtitle, rows, canEdit, onEdit, onDelete, onOp
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-function FormulaModal({ template, activeTeamId, canEditPlatform, canEditTeam, commodities, templates, onSaved, onClose, addToast }) {
-  const isNew = !!template?._new;
-  // Default scope: platform-only users → platform; everyone else → team
-  const defaultScope = !canEditTeam && canEditPlatform ? 'platform' : 'team';
-  const [name, setName] = useState(isNew ? '' : (template?.name || ''));
-  const [description, setDescription] = useState(isNew ? '' : (template?.description || ''));
-  const [scope, setScope] = useState(
-    isNew ? defaultScope : (template?.team_id ? 'team' : 'platform')
-  );
-  // Toggle shown only when user has both permissions
-  const showScopeToggle = canEditPlatform && canEditTeam;
-  const [expression, setExpression] = useState(isNew ? '' : (template?.expression || ''));
-  const [vars, setVars] = useState(isNew ? {} : (template?.variables || {}));
-  const [mode, setMode] = useState('expression'); // 'expression' | 'weighted'
-  const [lines, setLines] = useState([]);
-  const [saving, setSaving] = useState(false);
-
-  // Load the template-level (region-NULL) weighted lines when editing; a
-  // template that has lines but no expression opens in weighted mode.
-  useEffect(() => {
-    if (isNew) return;
-    let alive = true;
-    api.get(`/api/formulas/${template.id}/components`, { params: { team_id: activeTeamId } })
-      .then(res => {
-        if (!alive) return;
-        setLines(res.data.map(l => ({
-          name: l.name, component_type: l.component_type,
-          commodity_id: l.commodity_id, input_template_id: l.input_template_id,
-          weight_pct: l.weight_pct, is_proxy: l.is_proxy,
-        })));
-        if (res.data.length > 0 && !template.expression) setMode('weighted');
-      })
-      .catch(() => { /* lines stay empty; expression mode still works */ });
-    return () => { alive = false; };
-  }, [template?.id]);
-
-  const linesSum = lines.reduce((s, l) => s + (parseFloat(l.weight_pct) || 0), 0);
-  const sumOk = Math.abs(linesSum - 100) <= 0.01;
-
-  const updateLine = (i, patch) => {
-    setLines(prev => prev.map((l, idx) => idx === i ? { ...l, ...patch } : l));
-  };
-
-  const chainableTemplates = (templates || []).filter(t =>
-    t.id !== template?.id &&
-    // A platform formula may only chain platform inputs (the backend
-    // enforces this too — any team resolving it must not miss lines).
-    (scope === 'platform' ? !t.team_id : true)
-  );
-
-  const detectVars = () => {
-    const expr = expression.replace(/[[\]]/g, '').replace(/\s/g, '');
-    const tokens = expr.match(/[a-zA-Z_][a-zA-Z0-9_]*/g) || [];
-    const unique = stripReservedFns([...new Set(tokens)]);
-    setVars(prev => {
-      const next = { ...prev };
-      unique.forEach(n => { if (!next[n]) next[n] = { type: 'fixed', value: 0 }; });
-      return next;
-    });
-  };
-
-  const updateVar = (varName, key, val) => {
-    setVars(prev => ({ ...prev, [varName]: { ...prev[varName], [key]: val } }));
-  };
-
-  const removeVar = (varName) => {
-    setVars(prev => { const n = { ...prev }; delete n[varName]; return n; });
-  };
-
-  const handleSave = async () => {
-    if (!name.trim()) { addToast('Name is required', 'error'); return; }
-    if (mode === 'expression' && !expression.trim() && lines.length === 0) {
-      addToast('Expression is required', 'error'); return;
-    }
-    if (mode === 'weighted') {
-      if (lines.length === 0) { addToast('Add at least one weighted line', 'error'); return; }
-      if (lines.some(l => !l.name.trim())) { addToast('Every line needs a name', 'error'); return; }
-      if (lines.some(l => l.component_type === 'index' && !l.commodity_id)) {
-        addToast('Index lines need a commodity index', 'error'); return;
-      }
-      if (lines.some(l => l.component_type === 'formula' && !l.input_template_id)) {
-        addToast('Formula lines need an input formula', 'error'); return;
-      }
-      if (!sumOk) { addToast(`Weights must sum to 100 (currently ${linesSum.toFixed(2)})`, 'error'); return; }
-    }
-    setSaving(true);
-    try {
-      const payload = {
-        team_id: scope === 'platform' ? null : activeTeamId,
-        name: name.trim(),
-        description: description.trim() || null,
-        expression: expression.trim() || null,
-        variables: Object.keys(vars).length > 0 ? normalizeVarMap(vars) : null,
-      };
-      let res;
-      if (isNew) {
-        res = await api.post('/api/formulas/', payload);
-      } else {
-        res = await api.put(`/api/formulas/${template.id}`, payload);
-      }
-      if (mode === 'weighted') {
-        await api.put(`/api/formulas/${res.data.id}/components`, {
-          components: lines.map((l, i) => ({
-            name: l.name.trim(),
-            component_type: l.component_type,
-            commodity_id: l.component_type === 'index' ? l.commodity_id : null,
-            input_template_id: l.component_type === 'formula' ? l.input_template_id : null,
-            weight_pct: parseFloat(l.weight_pct) || 0,
-            is_proxy: !!l.is_proxy,
-            sort_order: i,
-          })),
-        });
-      }
-      addToast(isNew ? 'Formula created' : 'Formula updated', 'success');
-      onSaved(res.data);
-    } catch (e) {
-      addToast(e?.response?.data?.detail || 'Save failed', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-      display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
-      zIndex: 100, paddingTop: 60, overflowY: 'auto',
-    }}>
-      <div style={{
-        background: 'var(--surface)', borderRadius: 12, padding: 28,
-        width: '100%', maxWidth: 560, boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
-        margin: '0 16px 60px',
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>
-            {isNew ? 'New Formula' : 'Edit Formula'}
-          </div>
-          <button onClick={onClose} style={{
-            background: 'none', border: 'none', cursor: 'pointer',
-            fontSize: 16, color: 'var(--muted)',
-          }}>✕</button>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <label className="ca-label">Name *</label>
-            <input className="ca-input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Resin cost model" />
-          </div>
-
-          <div>
-            <label className="ca-label">Description</label>
-            <input className="ca-input" value={description} onChange={e => setDescription(e.target.value)} placeholder="Optional description" />
-          </div>
-
-          {showScopeToggle && (
-            <div>
-              <label className="ca-label">Scope</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {['team', 'platform'].map(s => (
-                  <button
-                    key={s}
-                    onClick={() => setScope(s)}
-                    style={{
-                      padding: '6px 14px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
-                      border: `1px solid ${scope === s ? 'var(--accent)' : 'var(--border)'}`,
-                      background: scope === s ? 'var(--accent)' : 'transparent',
-                      color: scope === s ? '#fff' : 'var(--text)',
-                      fontWeight: scope === s ? 600 : 400,
-                    }}
-                  >
-                    {s === 'platform' ? 'Default (all teams)' : 'Team only'}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="ca-label">Defined by</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {[['expression', 'Expression'], ['weighted', 'Weighted lines']].map(([m, label]) => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  style={{
-                    padding: '6px 14px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
-                    border: `1px solid ${mode === m ? 'var(--accent)' : 'var(--border)'}`,
-                    background: mode === m ? 'var(--accent)' : 'transparent',
-                    color: mode === m ? 'var(--on-accent)' : 'var(--text)',
-                    fontWeight: mode === m ? 600 : 400,
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {mode === 'weighted' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
-                <label className="ca-label" style={{ marginBottom: 0 }}>Weighted lines *</label>
-                <span style={{
-                  fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontWeight: 600,
-                  color: lines.length === 0 ? 'var(--muted)' : sumOk ? 'var(--accent)' : 'var(--accent3)',
-                }}>
-                  Σ {linesSum.toFixed(2)}%
-                </span>
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8 }}>
-                Each line explains a share of the cost — weights must sum to 100.
-                Mark a line proxy when it leans on a stand-in index.
-              </div>
-              {lines.map((l, i) => (
-                <div key={i} style={{
-                  display: 'grid', gridTemplateColumns: '1fr 82px 1fr 64px 24px 20px',
-                  gap: 6, marginBottom: 6, alignItems: 'center',
-                }}>
-                  <input className="ca-input" style={{ padding: '6px 8px', fontSize: 11 }}
-                    placeholder="Line name" value={l.name}
-                    onChange={e => updateLine(i, { name: e.target.value })} />
-                  <select className="ca-select" style={{ fontSize: 11, padding: '6px 6px' }}
-                    value={l.component_type}
-                    onChange={e => updateLine(i, {
-                      component_type: e.target.value, commodity_id: null, input_template_id: null,
-                    })}>
-                    <option value="index">Index</option>
-                    <option value="fixed">Fixed</option>
-                    <option value="formula">Formula</option>
-                  </select>
-                  {l.component_type === 'index' ? (
-                    <select className="ca-select" style={{ fontSize: 11, padding: '6px 6px' }}
-                      value={l.commodity_id ?? ''}
-                      onChange={e => updateLine(i, { commodity_id: parseInt(e.target.value) || null })}>
-                      <option value="">Select index…</option>
-                      {commodities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  ) : l.component_type === 'formula' ? (
-                    <select className="ca-select" style={{ fontSize: 11, padding: '6px 6px' }}
-                      value={l.input_template_id ?? ''}
-                      onChange={e => updateLine(i, { input_template_id: e.target.value || null })}>
-                      <option value="">Select formula…</option>
-                      {chainableTemplates.map(t => (
-                        <option key={t.id} value={t.id}>{t.name}{t.code ? ` (${t.code})` : ''}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span style={{ fontSize: 10, color: 'var(--muted)', paddingLeft: 4 }}>
-                      flat share (margin / conversion)
-                    </span>
-                  )}
-                  <input className="ca-input" type="number" step="0.1" style={{ padding: '6px 8px', fontSize: 11 }}
-                    value={l.weight_pct}
-                    onChange={e => updateLine(i, { weight_pct: e.target.value })} />
-                  <input type="checkbox" checked={!!l.is_proxy} title="Proxy — stand-in index"
-                    onChange={e => updateLine(i, { is_proxy: e.target.checked })}
-                    style={{ accentColor: 'var(--accent3)', cursor: 'pointer' }} />
-                  <button onClick={() => setLines(prev => prev.filter((_, idx) => idx !== i))} style={{
-                    background: 'none', border: 'none', cursor: 'pointer',
-                    color: 'var(--accent2)', fontSize: 14, fontWeight: 700,
-                  }} aria-label={`Remove line ${l.name || i + 1}`}>×</button>
-                </div>
-              ))}
-              <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 10 }}
-                onClick={() => setLines(prev => [...prev, {
-                  name: '', component_type: 'index', commodity_id: null,
-                  input_template_id: null, weight_pct: '', is_proxy: false,
-                }])}>
-                + Add line
-              </button>
-            </div>
-          )}
-
-          {mode === 'expression' && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-              <label className="ca-label" style={{ marginBottom: 0 }}>Expression *</label>
-              <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ fontSize: 10 }} onClick={detectVars}>
-                Detect Variables
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 6 }}>
-              The result is the should-cost directly — embed margin in the expression. Use square or round brackets.
-            </div>
-            <textarea
-              className="ca-input"
-              rows={3}
-              style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
-              placeholder="e.g. 0.92*[(0.75*ACN+1500)*(1-h)+h*AA/0.8]+FC"
-              value={expression}
-              onChange={e => setExpression(e.target.value)}
-            />
-          </div>
-          )}
-
-          {mode === 'expression' && Object.keys(vars).length > 0 && (
-            <div>
-              <label className="ca-label">Variables</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '90px 80px 1fr 28px', gap: 6, marginBottom: 6 }}>
-                <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Variable</span>
-                <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Type</span>
-                <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index / Value</span>
-                <span></span>
-              </div>
-              {Object.entries(vars).map(([varName, def]) => (
-                <div key={varName} style={{ display: 'grid', gridTemplateColumns: '90px 80px 1fr 28px', gap: 6, marginBottom: 6, alignItems: 'center' }}>
-                  <span style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{varName}</span>
-                  <select className="ca-select" style={{ fontSize: 11, padding: '6px 8px' }}
-                    value={def.type} onChange={e => updateVar(varName, 'type', e.target.value)}>
-                    <option value="fixed">Fixed</option>
-                    <option value="index">Index</option>
-                  </select>
-                  {def.type === 'fixed' ? (
-                    <NumberInput style={{ padding: '6px 8px', fontSize: 11 }}
-                      value={def.value}
-                      onChange={v => updateVar(varName, 'value', v)} />
-                  ) : (
-                    <IndexCombo
-                      value={def.commodity_id ?? null}
-                      commodities={commodities}
-                      onChange={id => updateVar(varName, 'commodity_id', id)}
-                    />
-                  )}
-                  <button onClick={() => removeVar(varName)} style={{
-                    background: 'none', border: 'none', cursor: 'pointer',
-                    color: 'var(--accent2)', fontSize: 14, fontWeight: 700,
-                  }}>×</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 24 }}>
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
-          <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving…' : (isNew ? 'Create' : 'Save')}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

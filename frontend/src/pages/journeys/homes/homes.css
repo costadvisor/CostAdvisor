@@ -1,0 +1,205 @@
+/* The three journey homes as working dashboards (restore round R1).
+ * Shared by PriceRiseHome, CategoryHome and MarketHome. Theme tokens only.
+ * Panels, KPI tiles and bars come from the shared kit (ix-panel, ix-kpi,
+ * ix-hbars in styles/intel.css); this file lays them out. */
+
+.hm { max-width: 1280px; }
+
+/* Header: eyebrow (journey), title naming the view, one factual meta line. */
+.hm-head { margin: 0 0 16px; }
+.hm-eyebrow {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--text-secondary);
+}
+.hm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--jc, var(--accent)); flex: none; }
+.hm-h1 { margin-bottom: 4px; }
+.hm-meta { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; font-size: 12px; color: var(--muted); }
+.hm-meta > span + span::before { content: '·'; margin: 0 8px; color: var(--border-light); }
+.hm-head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.hm-head-search { flex: 0 1 420px; min-width: 260px; }
+
+/* Headline figures and the chart row. */
+.hm-kpis { margin: 0 0 16px; }
+.hm-charts { margin: 0 0 20px; align-items: start; }
+.hm-charts-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 20px; align-items: start; }
+.hm-legend { margin: 10px 0 0; }
+.hm-note { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 8px 0 0; }
+.hm-empty { font-size: 12.5px; color: var(--text-secondary); line-height: 1.55; margin: 0 0 10px; }
+.hm-error { font-size: 12px; color: var(--accent2); margin: 8px 0 0; }
+.hm-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hm-tone-bad { color: var(--accent2); }
+.hm-tone-warn { color: var(--accent3); }
+.hm-tone-good { color: var(--accent); }
+
+/* Small multiples: price paid vs should-cost per line. */
+.hm-multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 8px; }
+.hm-multiple { margin: 0; min-width: 0; }
+.hm-multiple-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.hm-multiple-sub { font-size: 11px; color: var(--muted); }
+.hm-link-btn {
+  border: 0; background: none; padding: 0; text-align: left; cursor: pointer;
+  font: inherit; font-size: 12.5px; font-weight: 700; color: var(--text);
+}
+.hm-link-btn:hover { color: var(--accent); text-decoration: underline; }
+.hm-link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* Main column + rail. */
+.hm-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+.hm-main, .hm-rail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hm-section { min-width: 0; }
+.hm-section + .hm-section { margin-top: 8px; }
+.hm-section-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 8px; }
+.hm-h2 { font-size: 15px; font-weight: 700; color: var(--text); margin: 0; }
+.hm-count {
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 0 7px;
+}
+.hm-section-aside { font-size: 11.5px; color: var(--muted); }
+
+/* A decision line: identity | figures | next step, reason underneath. */
+.hm-line {
+  display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(0, 2fr) auto; gap: 8px 18px; align-items: center;
+  background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent2);
+  border-radius: 8px; padding: 12px 14px; margin-bottom: 8px;
+}
+.hm-line-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.hm-line-title { font-size: 14px; font-weight: 700; margin: 0; line-height: 1.3; }
+.hm-line-title a { color: var(--text); text-decoration: none; }
+.hm-line-title a:hover { color: var(--accent); text-decoration: underline; }
+.hm-line-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.hm-line-figs { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; }
+.hm-line-figs dt { font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.hm-line-figs dt { white-space: nowrap; }
+.hm-line-figs dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+.hm-line-money { font-weight: 700; }
+.hm-line-act { justify-self: end; }
+.hm-line-why { grid-column: 1 / -1; margin: 0; font-size: 11.5px; color: var(--text-secondary); border-top: 1px solid var(--row-divider, var(--border)); padding-top: 6px; }
+
+/* Tables (within threshold, categories, followed products). */
+.hm-table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.hm-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.hm-table th {
+  text-align: left; font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted);
+  padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--surface2);
+}
+.hm-table td { padding: 8px 10px; border-bottom: 1px solid var(--row-divider, var(--border)); color: var(--text); vertical-align: middle; }
+.hm-table tr:last-child td { border-bottom: 0; }
+.hm-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-table a { color: var(--text); font-weight: 600; text-decoration: none; }
+.hm-table a:hover { color: var(--accent); text-decoration: underline; }
+.hm-table td.hm-col-note { color: var(--text-secondary); font-size: 11.5px; min-width: 180px; }
+.hm-table .hm-col-act { text-align: right; white-space: nowrap; }
+.hm-table .hm-col-act a { color: var(--accent); font-weight: 600; }
+.hm-table .hm-sub { display: block; font-size: 10.5px; color: var(--muted); font-weight: 400; }
+.hm-more {
+  margin-top: 8px; border: 0; background: none; padding: 2px 0; cursor: pointer;
+  font-size: 12px; font-weight: 600; color: var(--accent);
+}
+.hm-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* Negotiations. */
+.hm-neg {
+  background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent4);
+  border-radius: 8px; padding: 12px 14px; margin-bottom: 8px;
+}
+.hm-neg.agreed { border-left-color: var(--accent); }
+.hm-neg-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.hm-neg .jhp-steps { margin: 12px 0 6px; }
+.hm-neg-action { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 11.5px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--row-divider, var(--border)); }
+.hm-neg-action-kind { font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.hm-neg-action-title { color: var(--text); font-weight: 600; text-decoration: none; }
+.hm-neg-action-title:hover { color: var(--accent); text-decoration: underline; }
+.hm-neg-action-meta { color: var(--muted); }
+.hm-neg-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
+.hm-neg-who { font-size: 11px; color: var(--muted); }
+.hm-neg-foot .ca-btn { margin-left: auto; }
+
+.hm-foot { font-size: 11px; color: var(--muted); line-height: 1.55; margin: 20px 0 0; padding-top: 12px; border-top: 1px solid var(--border); max-width: 980px; }
+
+/* ── Category overview (J2) ─────────────────────────────────────────────── */
+.hm-charts-wide { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin: 0 0 20px; align-items: start; }
+.hm-stack { display: flex; flex-direction: column; gap: 20px; }
+.hm-bottom { align-items: start; }
+.ix-panel .hm-table-wrap { border: 0; border-radius: 0; }
+.hm-box { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 4px 14px; }
+.hm-seg { margin-left: auto; }
+.hm-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hm-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.hm-list a { color: var(--text); font-weight: 600; text-decoration: none; }
+.hm-list a:hover { color: var(--accent); text-decoration: underline; }
+.hm-list span { color: var(--muted); }
+.hm-empty-block { padding: 4px 0; }
+
+/* Spend and savings potential by category: paired bars. */
+.hm-cat-legend { margin: 0 0 10px; }
+.hm-cat-head, .hm-cat-row {
+  display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 92px; gap: 6px 16px; align-items: center;
+}
+.hm-cat-head { font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); padding: 0 0 6px; border-bottom: 1px solid var(--border); }
+.hm-cat-rows { list-style: none; margin: 0; padding: 0; }
+.hm-cat-row { padding: 8px 0; border-bottom: 1px solid var(--row-divider, var(--border)); }
+.hm-cat-row:last-child { border-bottom: 0; }
+.hm-cat-row.is-off .hm-cat-name a { color: var(--text-secondary); font-weight: 500; }
+.hm-cat-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hm-cat-name a { color: var(--text); font-weight: 600; font-size: 12.5px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-cat-name a:hover { color: var(--accent); text-decoration: underline; }
+.hm-cat-tag { font-size: 10.5px; color: var(--text-secondary); }
+.hm-cat-tag.is-muted { color: var(--muted); }
+.hm-cat-bar { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 8px; align-items: center; }
+.hm-cat-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; color: var(--text); white-space: nowrap; }
+.hm-cat-val small, .hm-cat-swing small { display: block; font-size: 10px; color: var(--muted); }
+.hm-cat-swing { font-size: 11.5px; color: var(--text-secondary); text-align: right; white-space: nowrap; }
+
+/* An owned category's two money figures. */
+.hm-card-money { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0 12px; }
+.hm-card-money dt { font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.hm-card-money dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; color: var(--text); }
+.hm-card-money dd.tone-bad { color: var(--accent2); }
+.hm-card-money dd.tone-warn { color: var(--accent3); }
+.hm-card-money small { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+@media (max-width: 1100px) {
+  .hm-charts-wide { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .hm-cat-head { display: none; }
+  .hm-cat-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .hm-cat-name { grid-column: 1 / -1; }
+  .hm-cat-swing { display: none; }
+  .hm-bottom { grid-template-columns: minmax(0, 1fr); }
+  .hm-seg { margin-left: 0; }
+}
+
+/* ── Market overview (J3) ───────────────────────────────────────────────── */
+.hm-muted { color: var(--muted); }
+.hm-table a.hm-muted-link { color: var(--muted); font-weight: 500; }
+.hm-table td.hm-col-spark, .hm-table th.hm-col-spark { width: 136px; }
+.hm-followed td { padding-top: 6px; padding-bottom: 6px; }
+.hm-followed td:first-child { min-width: 150px; }
+.hm-followed .num a { font-family: var(--font-mono); }
+.hm-plist { list-style: none; margin: 0; padding: 0; }
+.hm-plist li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--row-divider, var(--border)); }
+.hm-plist li:last-child { border-bottom: 0; }
+.hm-plist-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; }
+.hm-plist-main > a { color: var(--text); font-weight: 600; text-decoration: none; }
+.hm-plist-main > a:hover { color: var(--accent); text-decoration: underline; }
+.hm-plist .hm-sub { font-size: 11px; color: var(--muted); }
+.hm-plist-for { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; }
+.hm-plist-for a { color: var(--accent); text-decoration: none; }
+.hm-plist-for a:hover { text-decoration: underline; }
+
+@media (max-width: 1100px) {
+  .hm-grid { grid-template-columns: minmax(0, 1fr); }
+  .hm-charts-3 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .hm-line { grid-template-columns: minmax(0, 1fr); }
+  .hm-line-act { justify-self: start; }
+}
+@media (max-width: 640px) {
+  .hm-charts { grid-template-columns: minmax(0, 1fr); }
+  .hm-line-figs { gap: 8px 16px; }
+  .hm .ix-hbars { --ix-hbar-label: 118px !important; }
+  .hm-table .hm-col-note { display: none; }
+  .hm-head-search { flex-basis: 100%; min-width: 0; }
+}

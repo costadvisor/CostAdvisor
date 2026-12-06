@@ -1,0 +1,41 @@
+/* Renewal timeline on the Contracts page (R-LIB). Theme tokens only. */
+.ctl { --ctl-label: 190px; font-size: 12px; }
+.ctl-row { display: grid; grid-template-columns: var(--ctl-label) minmax(0, 1fr); align-items: center; width: 100%; }
+.ctl-label { display: flex; flex-direction: column; min-width: 0; padding-right: 12px; }
+.ctl-name { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-track { position: relative; height: 30px; }
+
+.ctl-axis .ctl-track { height: 18px; }
+.ctl-tick { position: absolute; top: 0; transform: translateX(-50%); color: var(--muted); font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.ctl-body { position: relative; border-top: 1px solid var(--border); }
+.ctl-item { background: none; border: 0; border-bottom: 1px solid var(--border); padding: 6px 0; margin: 0; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+.ctl-item:hover, .ctl-item:focus-visible { background: var(--surface2); }
+.ctl-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ctl-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
+
+.ctl-bar { position: absolute; top: 9px; height: 12px; border-radius: 3px; background: var(--accent4); opacity: 0.85; }
+.ctl-bar.auto { background: repeating-linear-gradient(135deg, var(--accent4) 0 6px, var(--surface2) 6px 9px); opacity: 1; }
+.ctl-bar.open-start { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ctl-bar.open-end { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+
+.ctl-notice, .ctl-key-notice { position: absolute; top: 7px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); border: 2px solid var(--surface); box-sizing: content-box; }
+.ctl-notice.is-soon, .ctl-key-notice.is-soon { background: var(--accent2); }
+.ctl-notice.is-near, .ctl-key-notice.is-near { background: var(--accent3); }
+.ctl-notice.is-later, .ctl-key-notice.is-later { background: var(--text-secondary); }
+.ctl-notice.is-past, .ctl-key-notice.is-past { background: var(--muted); opacity: 0.6; }
+
+.ctl-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--accent); pointer-events: none; }
+.ctl-today span { position: absolute; bottom: -18px; left: -14px; color: var(--accent); font-size: 10.5px; font-weight: 600; background: var(--surface); padding: 0 3px; }
+
+.ctl-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 24px; color: var(--muted); font-size: 11px; }
+.ctl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ctl-key-bar { display: inline-block; width: 18px; height: 8px; border-radius: 2px; background: var(--accent4); opacity: 0.85; }
+.ctl-key-bar.auto { background: repeating-linear-gradient(135deg, var(--accent4) 0 5px, var(--surface2) 5px 8px); opacity: 1; }
+.ctl-key-notice { position: static; display: inline-block; width: 8px; height: 8px; margin: 0 2px; border-width: 0; }
+
+@media (max-width: 560px) {
+  .ctl { --ctl-label: 92px; }
+  .ctl-name { font-size: 11px; }
+}

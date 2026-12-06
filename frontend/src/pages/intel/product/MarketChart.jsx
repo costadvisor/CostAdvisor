@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Panel, RegionChips, normalizeRegion, fmt } from '../../../components/intel';
 import { IndexLineChart } from '../../../components/charts';
 
-/* Should-cost index for every priced region (tab 1, first panel).
+/* Cost index for every priced region (tab 1, first panel).
  *
  * No forecast cone: the demo's cone was a heuristic, not a fitted interval,
  * and the API sends `band: null`. The forecast is a dashed line only. The
@@ -46,7 +46,7 @@ function VariantBar({ product, data, onVariantChange }) {
         )}
         {hasRecipeVariants && (
           <>
-            <label htmlFor="ixd-variant-recipe">Recipe variant · {data.region}</label>
+            <label htmlFor="ixd-variant-recipe">Formula variant · {data.region}</label>
             <select id="ixd-variant-recipe" className="ix-select" value={data.variant || recipeVariants[0]}
               onChange={(e) => onVariantChange?.(e.target.value)}>
               {recipeVariants.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -103,7 +103,7 @@ export default function MarketChart({ data, product, onVariantChange }) {
   const foreMonths = monthsBetween(tl.forecast_from, tl.forecast_to);
   const span = [histMonths && `${histMonths}M history`, foreMonths && `${foreMonths}M forecast`]
     .filter(Boolean).join(' + ');
-  const title = `Should-cost index — all regions${span ? ` · ${span}` : ''}`;
+  const title = `Cost index — all regions${span ? ` · ${span}` : ''}`;
 
   const fc = data.forecast || null;
   const fcKind = fc?.kind || (foreMonths ? 'model' : 'none');
@@ -122,7 +122,7 @@ export default function MarketChart({ data, product, onVariantChange }) {
 
   const footer = (
     <>
-      Each region is priced with its own recipe and local index feeds; the bold line is the viewing
+      Each region is priced with its own formula and local index feeds; the bold line is the viewing
       region. Click a region above to show or hide it. The dashed line is the forecast; no range is drawn.
       {flatShown.length > 0 && (
         <> Flat carry-forward ({flatShown.join(', ')}): the {asOfText} level held for the forecast months.</>
@@ -166,7 +166,7 @@ export default function MarketChart({ data, product, onVariantChange }) {
           yDomain={yDomain}
           asOfLabel={`Data to ${fmt.monthShort(asOf)}`}
           forecastLabel={selFlat ? 'Flat carry-forward →' : `${foreMonths || 6}-month forecast →`}
-          ariaLabel={`Should-cost index by region for ${data.name}, base 100 = January 2023`}
+          ariaLabel={`Cost index by region for ${data.name}, base 100 = January 2023`}
           emptyText="No index series for this product."
         />
       </div>

@@ -24,7 +24,7 @@ export default function ImpersonationBar() {
     try {
       await api.post('/api/admin/stop-impersonate');
       await refreshUser();
-      window.location.href = '/admin';
+      window.location.href = '/staff/users';
     } catch (err) {
       console.error(err);
     }

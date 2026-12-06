@@ -6,7 +6,7 @@
 .ixi-muted { color: var(--muted); }
 .ixi-small { font-size: 11px; }
 .ixi-strong { font-weight: 600; color: var(--text); }
-.ixi-mono { font-family: 'JetBrains Mono', 'SF Mono', monospace; font-size: 10.5px; }
+.ixi-mono { font-family: var(--font-mono); font-size: 10.5px; }
 .ixi-nowrap { white-space: nowrap; }
 .ixi-empty-line { margin: 0; font-size: 11.5px; color: var(--muted); }
 .ixi-note-text { line-height: 1.55; }
@@ -20,7 +20,7 @@
 }
 .ixi-id-main { padding: 16px 18px 16px; min-width: 0; }
 .ixi-id-name {
-  font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -0.2px;
+  font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.2px;
   line-height: 1.25; color: var(--text); margin: 0 0 10px; overflow-wrap: anywhere;
 }
 .ixi-id-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -114,7 +114,7 @@
   display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 8px; align-items: start;
   padding: 4px 0; font-size: 11.5px;
 }
-.ixi-where-code { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); padding-top: 1px; }
+.ixi-where-code { font-family: var(--font-mono); font-size: 10px; color: var(--muted); padding-top: 1px; }
 .ixi-where-name { display: flex; flex-direction: column; min-width: 0; }
 .ixi-where-cat { color: var(--text); font-weight: 600; line-height: 1.35; }
 a.ixi-where-cat { text-decoration: none; }
@@ -167,7 +167,7 @@ a.ixi-where-cat:hover { color: var(--accent); text-decoration: underline; }
 .ixi-chain-note { margin: 10px 0 0; font-size: 11px; line-height: 1.65; color: var(--muted); }
 .ixi-subhead {
   margin: 16px -16px 12px; padding: 12px 16px 0; border-top: 1px solid var(--border);
-  font-family: 'Syne', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 1.1px;
+  font-family: var(--font-display); font-size: 10.5px; font-weight: 700; letter-spacing: 1.1px;
   text-transform: uppercase; color: var(--text-secondary);
 }
 .ixi-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; margin-left: 10px; vertical-align: middle; }

@@ -4,6 +4,8 @@ import {
   TrendBadge, SupplyBadge, fmt, regionColor, REGION_CODES, REGION_LABELS, UNPUBLISHED_LINE, productHref,
 } from '../../../components/intel';
 import { Sparkline } from '../../../components/charts';
+import { WeBuyBadge } from '../../../components/market/OurPids';
+import '../../../styles/j-market.css';
 
 /* The mockup's region-dot strip: its seven regions always shown (greyed when the
  * card is not priced there), plus GL for the few global-only recipes. Same
@@ -59,7 +61,7 @@ function ProductCard({ item, sparkWidth }) {
         </div>
       </div>
       <div className="ix-card-name">{item.name}</div>
-      <div className="ixp-status"><SupplyBadge status={item.status} /></div>
+      <div className="ixp-status"><SupplyBadge status={item.status} /><WeBuyBadge pid={item.pid} /></div>
       <div className="ix-card-meta ixp-meta">
         {/* The region count is the footer's link text; the dots show which. */}
         {item.form && <span>{item.form}</span>}

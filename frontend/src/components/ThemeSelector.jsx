@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../AuthContext';
-import { THEMES } from '../utils/theme';
+import { THEMES, DEFAULT_THEME } from '../utils/theme';
 
 /* Theme cycler — a single icon button between TeamSelector and the account
  * menu. Each click advances to the next theme (wrapping around); the icon
@@ -13,7 +13,8 @@ import { THEMES } from '../utils/theme';
 export default function ThemeSelector() {
   const { user, setTheme } = useAuth();
   const [hover, setHover] = useState(false);
-  const activeThemeId = user?.theme || 'default';
+  // Light is the default (consolidation M2), as in utils/theme.js.
+  const activeThemeId = user?.theme || DEFAULT_THEME;
   const activeIdx = Math.max(0, THEMES.findIndex(t => t.id === activeThemeId));
   const activeTheme = THEMES[activeIdx];
   const nextTheme = THEMES[(activeIdx + 1) % THEMES.length];

@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Link, useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
 import { useAuth } from '../../AuthContext';
 import { Sparkline } from './wsCharts';
@@ -44,6 +44,13 @@ const CYCLE_COLOR = {
 };
 
 const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+
+/* How a product reached its recipe × region card, in words (the API names the
+ * fields it followed). */
+const RESOLVED_VIA = {
+  'formula_version.source_coverage_id': 'matched by the region its formula version was built for',
+  'product.formula_template_id + cost_model.region': "matched by the product's formula and the cost model's region",
+};
 
 const KIND_LABEL = {
   functionality: 'Functionality',
@@ -190,7 +197,7 @@ function DerivedTab({ d, onFixAnchor }) {
 
       {levels.length >= 2 && (
         <Card title="Index history"
-          sub={`${d.series.length} quarters, rebased to 100 at the combo's base period — margin sits inside the recipe, so the level is exactly 100 there by construction.`}>
+          sub={`${d.series.length} quarters, rebased to 100 at the combo's base period — margin sits inside the formula, so the level is exactly 100 there by construction.`}>
           {/* Full card width, so the line ends above the last quarter's label. */}
           <div ref={historyRef}>
             <Sparkline data={levels} width={historyW || 620} height={90}
@@ -255,12 +262,12 @@ function DerivedTab({ d, onFixAnchor }) {
                       <span style={{ fontSize: 9, color: 'var(--accent3)' }} title="No index value found — this line rides flat"> · flat</span>
                     )}
                   </td>
-                  <td style={{ textAlign: 'right', fontFamily: "'JetBrains Mono', monospace" }}>{c.weight_pct}</td>
-                  <td style={{ textAlign: 'right', fontFamily: "'JetBrains Mono', monospace",
+                  <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{c.weight_pct}</td>
+                  <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)',
                                color: c.ratio > 1 ? 'var(--accent2)' : c.ratio < 1 ? 'var(--accent)' : 'var(--muted)' }}>
                     {c.ratio.toFixed(3)}
                   </td>
-                  <td style={{ textAlign: 'right', fontFamily: "'JetBrains Mono', monospace" }}>
+                  <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>
                     {c.contribution_pct.toFixed(2)}
                   </td>
                 </tr>
@@ -273,7 +280,7 @@ function DerivedTab({ d, onFixAnchor }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
         {d.seasonality && (
           <Card title="Seasonality"
-            sub={`spread ${d.seasonality.spread.toFixed(1)} pts · ${d.seasonality.seasonal_weight_pct.toFixed(0)}% of the recipe carries a profile`}>
+            sub={`spread ${d.seasonality.spread.toFixed(1)} pts · ${d.seasonality.seasonal_weight_pct.toFixed(0)}% of the formula carries a profile`}>
             <SeasonBars factors={d.seasonality.factors} />
             <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}>
               Lines without a profile contribute flat, which damps the amplitude — that
@@ -289,7 +296,7 @@ function DerivedTab({ d, onFixAnchor }) {
               </div>
             ) : (
               <>
-                <div style={{ fontSize: 26, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>
+                <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
                   {d.volatility.percentile}<span style={{ fontSize: 13, color: 'var(--muted)' }}>th</span>
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
@@ -313,7 +320,7 @@ function DerivedTab({ d, onFixAnchor }) {
           sub="Named rather than silently absorbed — each of these rode flat at ratio 1.0.">
           {d.data_gaps.map((gap, i) => (
             <div key={i} style={{ fontSize: 11, padding: '2px 0' }}>
-              <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{gap.line}</span>
+              <span style={{ fontFamily: 'var(--font-mono)' }}>{gap.line}</span>
               <span style={{ color: 'var(--muted)' }}> — {gap.reason}</span>
             </div>
           ))}
@@ -391,7 +398,40 @@ function ContextTab({ dims, code, productPid }) {
 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
 
+/* The combo ID card belongs to the recipe × region grid, a staff tool now
+ * (consolidation C3, C7). A buyer who opens a combo address is sent to the
+ * chemical's Library page for that region, which shows the same analysis.
+ * The cost-model address (/intelligence/:costModelId) sends a buyer to the
+ * product page before this renders (App.jsx, fix round): the product page has
+ * the cost lines and the price check, the chemical page the cycle, seasonality
+ * and swings, so the card was a third, disagreeing copy. Staff keep both. */
 export default function IntelligenceComboArea() {
+  const { user } = useAuth();
+  const { templateId, region, costModelId } = useParams();
+  if (user?.is_super_admin || costModelId) return <ComboCard />;
+  return <ToChemicalPage templateId={templateId} region={region} />;
+}
+
+function ToChemicalPage({ templateId, region }) {
+  const { activeTeamId } = useAuth();
+  const [to, setTo] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.get(`/api/formulas/${templateId}`, { params: { team_id: activeTeamId }, _quiet403: true })
+      .then(({ data }) => {
+        if (!alive) return;
+        // A catalogue card's code is its PID; a team copy keeps its origin's.
+        const q = region ? `?region=${encodeURIComponent(region)}` : '';
+        setTo(data?.code ? `/intelligence/products/${encodeURIComponent(data.code)}${q}` : '/intelligence/products');
+      })
+      .catch(() => { if (alive) setTo('/intelligence/products'); });
+    return () => { alive = false; };
+  }, [templateId, region, activeTeamId]);
+  if (!to) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading…</div>;
+  return <Navigate to={to} replace />;
+}
+
+function ComboCard() {
   const { templateId, region, costModelId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -461,7 +501,7 @@ export default function IntelligenceComboArea() {
         onClick={() => {
           if (params.get('from') === 'portfolio') navigate('/portfolio');
           else if (location.state?.fromList && window.history.length > 1) navigate(-1);
-          else navigate('/intelligence/combos');
+          else navigate('/staff/recipe-grid');
         }}>
         ← Back
       </button>
@@ -469,9 +509,9 @@ export default function IntelligenceComboArea() {
       <div className="ca-h1">{title}</div>
       {derived && (
         <p className="ca-subtitle" style={{ marginBottom: 0 }}>
-          {derived.template_id && <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11 }}>{derived.template_code}</span>}
+          {derived.template_id && <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{derived.template_code}</span>}
           {derived.resolved_via && (
-            <span style={{ color: 'var(--muted)' }}> · reached via {derived.resolved_via}</span>
+            <span style={{ color: 'var(--muted)' }}> · {RESOLVED_VIA[derived.resolved_via] || 'matched to its formula and region'}</span>
           )}
           {derived.coverage_region && derived.coverage_region !== derived.region_requested && (
             <span style={{ color: 'var(--accent3)' }}>
@@ -492,7 +532,7 @@ export default function IntelligenceComboArea() {
       {error && <div className="ca-card" style={{ color: 'var(--accent2)' }}>Error: {error}</div>}
 
       {derived && tab === 'derived' && (
-        <DerivedTab d={derived} onFixAnchor={() => navigate('/formulas')} />
+        <DerivedTab d={derived} onFixAnchor={() => navigate('/staff/recipes')} />
       )}
       {derived && tab === 'context' && (
         <ContextTab dims={dims} code={derived.template_code} productPid={productPid} />

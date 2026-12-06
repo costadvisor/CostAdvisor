@@ -349,3 +349,36 @@ def dossier_for(
             for p in sorted(row.pointers, key=lambda p: p.sort_order)
         ],
     )
+
+
+def talking_points_for(
+    db: Session, commodity_ids, region: str | None = None
+) -> dict[int, list[dict]]:
+    """The Library's negotiation pointers for several series at once, keyed by
+    commodity id: the region-specific dossier's when one exists, else the
+    series-wide one's. A series with no dossier is simply absent.
+
+    The brief and the prep page carry these next to each cost line. They are
+    licensed text served for display, in the order the dossier gives them.
+    """
+    ids = sorted({int(c) for c in commodity_ids if c is not None})
+    if not ids:
+        return {}
+    region_filter = (or_(IndexDossier.region.is_(None), IndexDossier.region == region)
+                     if region else IndexDossier.region.is_(None))
+    rows = (
+        db.query(IndexDossier)
+        .options(selectinload(IndexDossier.pointers))
+        .filter(IndexDossier.commodity_id.in_(ids), region_filter)
+        .all()
+    )
+    best: dict[int, IndexDossier] = {}
+    for row in rows:
+        # A region-specific row wins over the series-wide one.
+        if row.commodity_id not in best or row.region is not None:
+            best[row.commodity_id] = row
+    return {
+        cid: [{"title": p.title, "body": p.body}
+              for p in sorted(row.pointers, key=lambda p: p.sort_order)]
+        for cid, row in best.items() if row.pointers
+    }

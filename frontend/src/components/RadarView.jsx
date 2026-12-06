@@ -88,8 +88,10 @@ const NEG_STATE_LABEL = {
 const SIGNAL_TYPES = [
   ['supplier_announcement', 'Supplier announcement'],
   ['disruption', 'Disruption / force majeure'],
-  ['policy', 'Policy or regulation'],
+  ['policy', 'Regulation or policy'],
+  ['tariff', 'Tariff or trade measure'],
   ['capacity', 'Capacity change'],
+  ['technology', 'Innovation or technology'],
   ['other', 'Other'],
 ];
 
@@ -336,7 +338,7 @@ function WindowDrawer({ windowId, onClose, onDismissed, onFlagged }) {
                     <thead>
                       <tr>
                         <th>Product</th>
-                        <th style={{ width: 90, textAlign: 'right' }}>Exposure</th>
+                        <th style={{ width: 90, textAlign: 'right' }} title="How much of the product's should-cost this window's index drives">Share of cost</th>
                         <th style={{ width: 80 }}>Priced via</th>
                         <th style={{ width: 130 }}>Your flag</th>
                       </tr>
@@ -473,7 +475,7 @@ function Windows({ teamId, onInspect, reloadKey }) {
           </div>
           <div style={{ color: 'var(--muted)', fontSize: 11, lineHeight: 1.6, maxWidth: 460, margin: '0 auto' }}>
             {state === 'open'
-              ? 'Nothing is running against you as of the last radar run (it runs nightly; a new team has none until the first). Check Coverage before reading that as calm: a product whose cost lines never resolve cannot produce a window at all. Recording a contract term and notice period is the one feed you can fill in directly.'
+              ? 'No open windows at the last nightly radar run. Products whose cost lines do not resolve cannot raise a window: see Coverage. Contract terms and notice periods are recorded on Contracts.'
               : 'Nothing here yet.'}
           </div>
         </div>

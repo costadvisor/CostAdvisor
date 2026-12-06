@@ -21,7 +21,7 @@ function Functionalities({ product }) {
   const items = product.functionalities || [];
   const fns = product.functions || [];
   return (
-    <Panel title="Functionalities" caption="What this chemical does in formulation">
+    <Panel title="Functionalities" caption="Functions in formulation">
       {fns.length > 0 && (
         <div className="ixi-fn-pills" aria-label="Functions in the category tree">
           {fns.map((f) => <span key={f} className="ixi-fn-pill" title="Function in the ratified category tree">{f}</span>)}
@@ -69,7 +69,7 @@ function SpecNotes({ notes }) {
   );
 }
 
-function Applications({ product }) {
+export function Applications({ product }) {
   const rows = product.applications || [];
   return (
     <Panel title="Applications" caption="End uses by industry">
@@ -111,7 +111,7 @@ function MacroDrivers({ product }) {
   return (
     <Panel
       title="Market drivers & future trends"
-      caption="Structural, multi-year demand direction, separate from the 3M / 24M cost dynamics on Market & Costs"
+      caption="Structural, multi-year demand direction, separate from the 3M / 24M cost dynamics on Cost drivers"
     >
       <ul className="ixi-items">
         {rows.map((d, i) => <NoteItem key={`${d.title}-${i}`} ico={d.ico} title={d.title} body={d.body} />)}
@@ -190,7 +190,7 @@ function IndexSources({ product }) {
   return (
     <Panel
       title="Index sources"
-      caption={`Public feeds used in the ${region ? `${region} ` : ''}should-cost formula`}
+      caption={`Public price feeds in the ${region ? `${region} ` : ''}formula`}
       flush
     >
       <div className="ix-table-wrap">
@@ -268,25 +268,30 @@ function Substitution({ product }) {
   );
 }
 
-export default function ProductIntelTab({ pid, product }) {
+/* `split` (J3): makers, who buys it and applications have their own tab
+ * ("Who makes it, who buys it"), so this tab keeps the product details. */
+export default function ProductIntelTab({ pid, product, split = false, footer = null }) {
   if (!product) {
     return <EmptyState variant="compact" title="Not in the source data" body={pid ? `No product intelligence for ${pid}.` : undefined} />;
   }
   return (
     <div className="ixi-root ix-stack" key={product.pid}>
       <IntelIdentity product={product} />
-      <div className="ix-split ixi-split">
-        <Functionalities product={product} />
-        <Applications product={product} />
-      </div>
-      <IntelWhereBought product={product} />
+      {split ? <Functionalities product={product} /> : (
+        <div className="ix-split ixi-split">
+          <Functionalities product={product} />
+          <Applications product={product} />
+        </div>
+      )}
+      {!split && <IntelWhereBought product={product} />}
       <MacroDrivers product={product} />
       <CurrentEvents product={product} />
       <IntelChain product={product} />
-      <IntelSuppliers product={product} />
+      {!split && <IntelSuppliers product={product} />}
       <Compliance product={product} />
       <IndexSources product={product} />
       <Substitution product={product} />
+      {footer}
     </div>
   );
 }

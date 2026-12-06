@@ -50,7 +50,7 @@ SCOPE_TYPES = ("portfolio", "supplier", "contract", "cost_model", "commodity")
 
 SIGNAL_ORIGINS = ("manual", "imported_editorial", "connector")
 SIGNAL_TYPES = (
-    "supplier_announcement", "disruption", "policy", "capacity", "other",
+    "supplier_announcement", "disruption", "policy", "capacity", "tariff", "technology", "other",
 )
 
 

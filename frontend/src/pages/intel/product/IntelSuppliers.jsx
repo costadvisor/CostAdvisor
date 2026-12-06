@@ -37,7 +37,24 @@ const INTEGRATION_LABEL = {
 
 const SCOPE_LABEL = { product: 'makes this product', range: 'makes the product range', company: 'company site' };
 
-function SupplierName({ s }) {
+/* J3: 'our supplier' when one of the row's producers is a team supplier
+ * (supplier_trust.team_producer_map), else 'could supply' — a lead, never a
+ * qualification; the evidence column beside it says how strong it is. Only
+ * with a team (`ourProducers` not null); distributors and unnamed buckets
+ * get no tag. */
+export function TeamTag({ s, ourProducers }) {
+  if (!ourProducers) return null;
+  const ids = (s.producers || []).filter((p) => !p.is_bucket).map((p) => p.producer_id);
+  const ours = ids.filter((id) => ourProducers[id]);
+  if (ours.length) {
+    const names = ours.flatMap((id) => ourProducers[id]).filter(Boolean);
+    return <span className="jm-tag ours" title={names.length ? `Our supplier: ${names.join(', ')}` : 'Our supplier'}>our supplier</span>;
+  }
+  if (!ids.length || s.is_bucket || s.evidence?.code === 'distributor') return null;
+  return <span className="jm-tag could" title="Makes it; not one of our suppliers. Check the evidence level first.">could supply</span>;
+}
+
+function SupplierName({ s, ourProducers, showTag = true }) {
   const linkable = (s.producers || []).filter((p) => p.producer_id && !p.is_bucket);
   const generic = s.is_bucket || (s.producers || []).some((p) => p.is_bucket);
 
@@ -60,7 +77,7 @@ function SupplierName({ s }) {
 
   return (
     <>
-      <div className="ixi-sup-main">{name}</div>
+      <div className="ixi-sup-main">{name}{showTag && <TeamTag s={s} ourProducers={ourProducers} />}</div>
       {showProfiles && (
         <div className="ixi-sup-profiles">
           {linkable.map((p, i) => (
@@ -148,14 +165,23 @@ export function Sites({ sites }) {
   );
 }
 
-function MakerRow({ s }) {
+function MakerRow({ s, ourProducers, rowAction }) {
   const [open, setOpen] = useState(false);
   const sitesId = useId();
   const sites = s.sites || [];
+  const cols = rowAction ? 8 : 7;
   return (
     <>
       <tr className={s.evidence?.code === 'distributor' ? 'ixi-sup-dist' : undefined}>
-        <td className="ixi-sup-cell"><SupplierName s={s} /></td>
+        <td className="ixi-sup-cell">
+          {/* With a row action, the action column says "Our supplier" itself. */}
+          <SupplierName s={s} ourProducers={ourProducers} showTag={!rowAction} />
+          {/* On a phone the Evidence and Region columns fold in here. */}
+          <div className="ixi-sup-stack">
+            <Evidence s={s} />
+            <Regions s={s} />
+          </div>
+        </td>
         <td className="ixi-nowrap">{s.hq || <span className="ixi-muted">—</span>}</td>
         <td className="ixi-nowrap">{s.role ? cap(s.role) : <span className="ixi-muted">—</span>}</td>
         <td><Evidence s={s} /></td>
@@ -169,32 +195,56 @@ function MakerRow({ s }) {
             </button>
           ) : <span className="ixi-muted">Not stated</span>}
         </td>
+        {rowAction && <td className="ixi-sup-action">{rowAction(s)}</td>}
       </tr>
       {open && sites.length > 0 && (
         <tr className="ixi-sites-row" id={sitesId}>
-          <td colSpan={7}><Sites sites={sites} /></td>
+          <td colSpan={cols}><Sites sites={sites} /></td>
         </tr>
       )}
     </>
   );
 }
 
-export default function IntelSuppliers({ product }) {
-  // A stable sort: rank first, the authored order inside a rank.
-  const rows = useMemo(() => (product.suppliers || [])
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => ((a.s.display_rank ?? 9) - (b.s.display_rank ?? 9)) || (a.i - b.i))
-    .map(({ s }) => s), [product.suppliers]);
+/* `ourProducers` (J3): producer id → our supplier names, or null with no team.
+ * `region`: show the makers that make it there, then, under their own
+ * heading, those whose region the source does not state (they may make it
+ * there); our suppliers sort first in each group. `title`/`caption` override.
+ * `rowAction` (optional): (row) => node, rendered in a last "Suppliers" column
+ * (the Producers tab puts "Our supplier" / "Add as supplier" there); the
+ * name's team tag is then left out, since the column says the same. */
+export default function IntelSuppliers({
+  product, ourProducers = null, region = null, title = 'Makers', caption, footerExtra, rowAction = null,
+}) {
+  const cols = rowAction ? 8 : 7;
+  // A stable sort: ours first (J3), then rank, the authored order inside a rank.
+  const { rows, unsure } = useMemo(() => {
+    const isOurs = (s) => (ourProducers && (s.producers || []).some((p) => ourProducers[p.producer_id]) ? 0 : 1);
+    const sorted = (product.suppliers || [])
+      .map((s, i) => ({ s, i }))
+      .filter(({ s }) => !region || s.region_uncertain || (s.regions || []).includes(region))
+      .sort((a, b) => (isOurs(a.s) - isOurs(b.s))
+        || ((a.s.display_rank ?? 9) - (b.s.display_rank ?? 9)) || (a.i - b.i))
+      .map(({ s }) => s);
+    if (!region) return { rows: sorted, unsure: [] };
+    return { rows: sorted.filter((s) => !s.region_uncertain), unsure: sorted.filter((s) => s.region_uncertain) };
+  }, [product.suppliers, ourProducers, region]);
+  const count = rows.length + unsure.length;
 
   return (
     <Panel
-      title="Makers"
-      caption={rows.length ? 'Verified makers first, distributors last · where each one makes it' : null}
-      flush={rows.length > 0}
-      footer={product.supplier_note ? <span className="ixi-note-text">Note: {product.supplier_note}</span> : null}
+      title={title}
+      caption={caption !== undefined ? caption : (count ? 'Verified makers first, distributors last · where each one makes it' : null)}
+      flush={count > 0}
+      footer={(product.supplier_note || footerExtra) ? (
+        <>
+          {footerExtra}
+          {product.supplier_note && <span className="ixi-note-text">Note: {product.supplier_note}</span>}
+        </>
+      ) : null}
     >
-      {rows.length === 0 ? (
-        <p className="ixi-empty-line">No maker named in the source data yet.</p>
+      {count === 0 ? (
+        <p className="ixi-empty-line">{region ? 'No maker is named as making it in this region. Try all regions.' : 'No maker named in the source data yet.'}</p>
       ) : (
         <div className="ix-table-wrap">
           <table className="ix-table ixi-sup-table">
@@ -207,11 +257,23 @@ export default function IntelSuppliers({ product }) {
                 <th scope="col">Integration</th>
                 <th scope="col">Makes it in</th>
                 <th scope="col">Sites</th>
+                {rowAction && <th scope="col" className="ixi-sup-action">Suppliers</th>}
               </tr>
             </thead>
             <tbody>
-              {rows.map((s, i) => <MakerRow key={`${s.name}-${s.row_order ?? i}`} s={s} />)}
+              {rows.length === 0 && region && (
+                <tr className="ixi-sup-group"><td colSpan={cols}>No maker is confirmed as making it in {region}.</td></tr>
+              )}
+              {rows.map((s, i) => <MakerRow key={`${s.name}-${s.row_order ?? i}`} s={s} ourProducers={ourProducers} rowAction={rowAction} />)}
             </tbody>
+            {unsure.length > 0 && (
+              <tbody>
+                <tr className="ixi-sup-group">
+                  <th scope="rowgroup" colSpan={cols}>Region not stated: may make it in {region}</th>
+                </tr>
+                {unsure.map((s, i) => <MakerRow key={`u-${s.name}-${s.row_order ?? i}`} s={s} ourProducers={ourProducers} rowAction={rowAction} />)}
+              </tbody>
+            )}
           </table>
         </div>
       )}

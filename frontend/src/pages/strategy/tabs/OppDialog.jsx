@@ -30,7 +30,7 @@ export default function OppDialog({ title, onClose, width = 560, children }) {
     const field = document.activeElement;
     const ok = await confirm({
       title: 'Discard your changes?',
-      message: 'What you entered in this form has not been saved.',
+      message: 'The changes in this form have not been saved.',
       confirmLabel: 'Discard',
       danger: true,
     });

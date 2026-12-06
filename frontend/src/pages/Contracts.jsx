@@ -1,10 +1,40 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
 import exportCsv from '../utils/exportCsv';
+import ContractTimeline from './contracts/ContractTimeline';
+import '../styles/j-lists.css';
+
+/* A covered cost model as a buyer names it: product · supplier → ship-to.
+ * Each one links to its product home (/portfolio/:costModelId). */
+function coverLabel(cm, fallback) {
+  if (!cm) return { name: fallback || 'Product', sub: null };
+  const sub = [cm.supplier_name, cm.destination_country ? `→ ${cm.destination_country}` : null].filter(Boolean).join(' ');
+  return { name: cm.product_name || fallback || 'Product', sub: sub || null };
+}
+
+function CoverChips({ covered, cmById, stop }) {
+  if (!covered.length) return <span style={{ fontSize: 11, color: 'var(--muted)' }}>none linked</span>;
+  return (
+    <span className="jl-covers">
+      {covered.map((m) => {
+        const { name, sub } = coverLabel(cmById[m.cost_model_id], m.product);
+        return (
+          <Link key={m.cost_model_id} className="jl-cover" to={`/portfolio/${m.cost_model_id}`}
+            title={`Open product page: ${name}${sub ? ` (${sub})` : ''}`}
+            onClick={stop ? (e) => e.stopPropagation() : undefined}
+            onKeyDown={stop ? (e) => e.stopPropagation() : undefined}>
+            {name}{sub && <small>{sub}</small>}
+            {m.share_pct !== null && m.share_pct !== undefined && <small>· {m.share_pct}%</small>}
+          </Link>
+        );
+      })}
+    </span>
+  );
+}
 
 /**
  * Contracts and their clauses (Wave 3, SCRUM-79 / MON-1).
@@ -347,7 +377,7 @@ function ContractForm({ initial, suppliers, costModels, onCancel, onSaved }) {
 
 /* ── Detail ───────────────────────────────────────────────────────────────── */
 
-function ContractDetail({ contract, windows, onEdit, onDelete, canEdit, canDelete, onClose }) {
+function ContractDetail({ contract, windows, cmById, onEdit, onDelete, canEdit, canDelete, onClose }) {
   const navigate = useNavigate();
   const c = contract;
   return (
@@ -405,25 +435,16 @@ function ContractDetail({ contract, windows, onEdit, onDelete, canEdit, canDelet
 
       <div style={{ marginTop: 16 }}>
         <div className="ca-card-title" style={{ fontSize: 12 }}>
-          Covered products ({c.covered.length})
+          Products it covers ({c.covered.length})
         </div>
         {c.covered.length === 0 ? (
           <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-            No products linked — the radar cannot attach a notice window to anything.
+            No products linked. A linked product shows this contract's notice deadline.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {c.covered.map(m => (
-              <button key={m.cost_model_id} className="ca-btn ca-btn-sm ca-btn-ghost"
-                style={{ fontSize: 10 }}
-                onClick={() => navigate(`/portfolio/${m.cost_model_id}`)}>
-                {m.product || m.cost_model_id.slice(0, 8)}
-                {m.share_pct !== null && m.share_pct !== undefined && (
-                  <span style={{ color: 'var(--muted)' }}> · {m.share_pct}%</span>
-                )}
-              </button>
-            ))}
-          </div>
+          <>
+            <CoverChips covered={c.covered} cmById={cmById} />
+          </>
         )}
       </div>
 
@@ -475,7 +496,11 @@ function ContractDetail({ contract, windows, onEdit, onDelete, canEdit, canDelet
           </ul>
         )}
         <button className="ca-btn ca-btn-sm ca-btn-ghost" style={{ marginTop: 8, fontSize: 10 }}
-          onClick={() => navigate('/monitor')}>Open Monitor → Radar</button>
+          onClick={() => navigate('/monitor#radar')}>Open Monitor (radar)</button>
+        {c.supplier_id && (
+          <Link className="ca-btn ca-btn-sm ca-btn-ghost" style={{ marginTop: 8, marginLeft: 6, fontSize: 10 }}
+            to={`/suppliers/${c.supplier_id}`}>Supplier page</Link>
+        )}
       </div>
     </div>
   );
@@ -497,6 +522,11 @@ export default function Contracts() {
   const [selected, setSelected] = useState(null);
   const [editing, setEditing] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Deep links from Suppliers and the product page:
+  //   ?contract=<id>                       opens that contract
+  //   ?new=1[&supplier=<id>][&cost_model=<id>]  opens a new one, prefilled
+  const [params, setParams] = useSearchParams();
+  const cmById = useMemo(() => Object.fromEntries(costModels.map(cm => [cm.id, cm])), [costModels]);
 
   const load = useCallback(() => {
     if (!activeTeamId) return;
@@ -528,6 +558,34 @@ export default function Contracts() {
   }, [activeTeamId]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (loading || !access) return;
+    const want = params.get('contract');
+    const isNew = params.get('new') === '1';
+    if (!want && !isNew) return;
+    if (want) {
+      const c = contracts.find(x => String(x.id) === want);
+      if (c) { setEditing(null); setSelected(c); }
+    } else if (isNew && access.can_edit) {
+      const sup = params.get('supplier');
+      const cm = params.get('cost_model');
+      const cmRow = cm ? costModels.find(x => String(x.id) === cm) : null;
+      setSelected(null);
+      setEditing({
+        ...EMPTY,
+        supplier_id: sup || (cmRow?.supplier_id != null ? String(cmRow.supplier_id) : ''),
+        currency: cmRow?.currency || '',
+        cost_model_ids: cmRow ? [cmRow.id] : [],
+      });
+    }
+    setParams(prev => {
+      const n = new URLSearchParams(prev);
+      ['contract', 'new', 'supplier', 'cost_model'].forEach(k => n.delete(k));
+      return n;
+    }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, access, contracts, costModels]);
 
   const remove = async (c) => {
     if (!(await confirm({
@@ -574,10 +632,10 @@ export default function Contracts() {
       <div className="ca-page ca-fade-in">
         <div className="ca-h1">Contracts</div>
         <div className="ca-card" style={{ padding: 32, textAlign: 'center' }}>
-          <div style={{ fontSize: 13, marginBottom: 6 }}>You don't have access to contracts.</div>
+          <div style={{ fontSize: 13, marginBottom: 6 }}>No access to contracts.</div>
           <div style={{ fontSize: 11, color: 'var(--muted)', maxWidth: 460, margin: '0 auto', lineHeight: 1.6 }}>
-            Contract prices and notice dates sit behind their own permission, separate from
-            costing — ask a team owner or admin for the <code>contracts.view</code> permission.
+            Contracts need the <code>contracts.view</code> permission, separate from costing. A team owner or
+            admin grants it.
           </div>
         </div>
       </div>
@@ -592,10 +650,9 @@ export default function Contracts() {
           top-right instead of wrapping under the long subtitle. */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-          <div className="ca-h1">Contracts</div>
-          <p className="ca-subtitle" style={{ marginBottom: 0 }}>
-            Ordered by notice deadline — the date after which you can no longer give notice
-            is the one hard deadline the radar has, so the soonest sits first.
+          <h1 className="ca-h1" style={{ margin: 0 }}>Contracts</h1>
+          <p className="ca-subtitle" style={{ marginBottom: 0, marginTop: 6 }}>
+            Earliest notice deadline first. Notice deadline: the last day to give notice before the term ends.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -635,6 +692,7 @@ export default function Contracts() {
         <ContractDetail
           contract={selected}
           windows={windowsFor(selected.id)}
+          cmById={cmById}
           canEdit={!!access?.can_edit}
           canDelete={!!access?.can_delete}
           onEdit={() => startEdit(selected)}
@@ -646,19 +704,26 @@ export default function Contracts() {
       {contracts.length === 0 && !editing ? (
         <div className="ca-card" style={{ marginTop: 14, padding: 40, textAlign: 'center' }}>
           <div style={{ fontSize: 13, marginBottom: 8 }}>No contracts yet.</div>
-          <div style={{ fontSize: 11, color: 'var(--muted)', maxWidth: 520, margin: '0 auto 16px', lineHeight: 1.6 }}>
-            A contract is what turns "this price looks high" into "notice is due on the 14th".
-            Record the term and notice period and the radar will open a window as the deadline
-            comes into range.
+          <div style={{ fontSize: 11, color: 'var(--muted)', maxWidth: 520, margin: '0 auto', lineHeight: 1.6 }}>
+            A contract with a term end and a notice period gets a notice deadline, shown here, on its
+            supplier page and on the products it covers.
           </div>
-          {access?.can_edit && (
-            <button className="ca-btn ca-btn-primary" onClick={() => setEditing({ ...EMPTY })}>
-              Add your first contract
-            </button>
+          {!access?.can_edit && (
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 12 }}>
+              Read-only for this role. Owners and admins add contracts.
+            </div>
           )}
         </div>
       ) : contracts.length > 0 && (
+        <>
+        {contracts.some(c => c.term_start || c.term_end) && (
+          <div className="ca-card" style={{ marginTop: 14 }}>
+            <div className="ca-card-title">Renewal timeline</div>
+            <ContractTimeline contracts={contracts} onSelect={(c) => { setEditing(null); setSelected(c); }} />
+          </div>
+        )}
         <div className="ca-card" style={{ marginTop: 14, padding: 0, overflow: 'hidden' }}>
+          <div className="ca-scroll-x ca-scroll-x--full">
           <table className="ca-table" style={{ marginBottom: 0 }}>
             <thead>
               <tr>
@@ -666,8 +731,8 @@ export default function Contracts() {
                 <th>Supplier</th>
                 <th style={{ width: 170 }}>Notice deadline</th>
                 <th style={{ width: 150 }}>Term</th>
-                <th style={{ width: 90, textAlign: 'right' }}>Products</th>
-                <th style={{ width: 80, textAlign: 'right' }}>Clauses</th>
+                <th>Products it covers</th>
+                <th style={{ width: 70, textAlign: 'right' }}>Clauses</th>
               </tr>
             </thead>
             <tbody>
@@ -689,13 +754,15 @@ export default function Contracts() {
                   <td style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'JetBrains Mono', monospace" }}>
                     {c.term_start || '?'} → {c.term_end || '?'}
                   </td>
-                  <td style={{ textAlign: 'right' }}>{c.covered.length}</td>
+                  <td><CoverChips covered={c.covered} cmById={cmById} stop /></td>
                   <td style={{ textAlign: 'right' }}>{c.clauses.length}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </div>
+        </>
       )}
     </div>
   );

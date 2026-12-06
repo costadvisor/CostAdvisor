@@ -23,7 +23,7 @@ from app.constants.incoterms import normalize as _norm_incoterm
 from app.schemas.costing import (
     ShouldCostResult, EvolutionRequest, EvolutionResult, EvolutionPeriod, ComponentInfo,
     SqueezeRequest, SqueezeResult, SqueezePeriod,
-    BriefRequest, BriefResult, BriefDriver,
+    BriefRequest, BriefResult, BriefDriver, CounterRange, OtherSupplierPrice,
     PriceChangeRequest, PriceChangeResult, PriceChangeComponent,
     DataGap, ForwardShouldCostResult,
 )
@@ -815,13 +815,12 @@ def calculate_brief(
     cost_model: CostModel,
     request: BriefRequest,
 ) -> BriefResult:
-    fv = cost_model.current_formula
     model_ccy = cost_model.currency
     model_unit = cost_model.product.unit
     out_ccy = _output_ccy(model_ccy, request.display_currency)
     out_unit = _output_unit(model_unit, request.display_unit)
 
-    if not fv:
+    if not cost_model.current_formula:
         return BriefResult(
             product_name=cost_model.product.name,
             supplier_name=cost_model.supplier.name if cost_model.supplier else None,
@@ -834,16 +833,21 @@ def calculate_brief(
             drivers=[],
         )
 
-    base_price = _effective_base_price(db, cost_model.id, fv)
-    region = cost_model.region
-    ref_year = fv.base_year
-    ref_quarter = fv.base_quarter
-
     if request.from_year and request.from_quarter and request.to_year and request.to_quarter:
         from_y, from_q = request.from_year, request.from_quarter
         to_y, to_q = request.to_year, request.to_quarter
     else:
         from_y, from_q, to_y, to_q = _default_period_range(db, cost_model)
+
+    # The version in force at the as-of quarter, not the newest one. Recording
+    # an outcome adds a version based on a later quarter (the agreed price as
+    # the new starting point); taking that one re-priced today, the drivers
+    # and the floor from a base in the future ("measured from Q1-27").
+    fv = cost_model.formula_for_period(to_y, to_q)
+    base_price = _effective_base_price(db, cost_model.id, fv)
+    region = cost_model.region
+    ref_year = fv.base_year
+    ref_quarter = fv.base_quarter
 
     periods = generate_periods(from_y, from_q, to_y, to_q, "quarterly")
 
@@ -858,12 +862,13 @@ def calculate_brief(
     evo_periods = []
     last_indexed_cost_raw = None  # pre-margin cost of the final period, for the floor below
     for year, quarter, month, label in periods:
-        # Use the current formula for all periods (matches Evolution's default
-        # "active" mode) so both pages produce identical theoretical lines.
-        period_fv = fv
-        period_base_price = base_price
-        period_ref_year = ref_year
-        period_ref_quarter = ref_quarter
+        # Each quarter is priced with the version in force that quarter, as
+        # Squeeze prices it, so "already overpaid" here and the Squeeze total
+        # are one figure. The last quarter's version is `fv` above.
+        period_fv = _get_period_formula(cost_model, year, quarter)
+        period_base_price = _effective_base_price(db, cost_model.id, period_fv)
+        period_ref_year = period_fv.base_year
+        period_ref_quarter = period_fv.base_quarter
 
         indexed_cost = _compute_indexed_cost(
             db, period_fv, cost_model, region,
@@ -927,9 +932,13 @@ def calculate_brief(
             if ep.gap is not None:
                 total_impact += ep.gap * vol
 
-    # Compute drivers using latest formula
+    # Drivers: the version in force at the as-of quarter (`fv`), measured from its base
     last_y, last_q = periods[-1][0], periods[-1][1]
     last_label = periods[-1][3]
+    # The window of the rise: the year before the as-of quarter. A supplier's
+    # letter argues about the recent year, so each line also says what its
+    # index did over that year, beside the move since the base quarter.
+    rise_y, rise_q = _advance_quarter(last_y, last_q, -4)
     comp_base = _component_base(base_price, fv.margin_type, fv.margin_value)
     drivers = []
     data_gaps: list[DataGap] = []
@@ -940,6 +949,7 @@ def calculate_brief(
         weight = float(line.weight)
         idx_name = None
         idx_change_pct = 0.0
+        window_change_pct = None
         ratio = 1.0
 
         if line.commodity_id:
@@ -958,6 +968,11 @@ def calculate_brief(
             if ref_val is not None and cur_val is not None and ref_val != 0:
                 ratio = cur_val / ref_val
                 idx_change_pct = (ratio - 1) * 100
+            then_val = get_single_index_value(
+                db, cost_model.team_id, line.commodity_id, region, rise_y, rise_q
+            )
+            if then_val and cur_val is not None:
+                window_change_pct = (cur_val / then_val - 1) * 100
             idx_name = line.commodity_name
 
         contribution = _apply_unit(
@@ -977,6 +992,12 @@ def calculate_brief(
             contribution_to_gap=round(contribution, 4),
             component_cost=round(comp_cost, 4),
             direction=direction,
+            commodity_id=line.commodity_id,
+            # The region the line is priced in; the Library opens that row of
+            # the index, or its only row when the series has one region.
+            region=line.line_region or region,
+            is_proxy=line.is_proxy,
+            window_change_pct=round(window_change_pct, 2) if window_change_pct is not None else None,
         ))
 
     drivers.sort(key=lambda d: abs(d.component_cost), reverse=True)
@@ -998,6 +1019,39 @@ def calculate_brief(
         unit=out_unit,
         scale=current_sc,
     )
+
+    # ── The answer (journeys build) ──
+    # The rise: their price and the should-cost a year before the as-of
+    # quarter, so the page can say "they asked +19%, the costs moved +2%".
+    rise_label = _period_label(rise_y, rise_q)
+    price_then = actuals.get((rise_y, rise_q))
+    if price_then is not None:
+        price_then = _apply_unit(_apply_fx(db, price_then, model_ccy, out_ccy, rise_y, rise_q,
+                                           team_id=cost_model.team_id), model_unit, out_unit)
+    sc_then = next((ep.theoretical for ep in evo_periods if (ep.year, ep.quarter) == (rise_y, rise_q)), None)
+    if sc_then is None:
+        then_fv = _get_period_formula(cost_model, rise_y, rise_q)
+        then_base = _effective_base_price(db, cost_model.id, then_fv)
+        then_cost = _compute_indexed_cost(db, then_fv, cost_model, region, then_fv.base_year,
+                                          then_fv.base_quarter, rise_y, rise_q, then_base)
+        sc_then, _ = _apply_margin(then_cost, then_fv.margin_type, then_fv.margin_value, then_base)
+        sc_then = _apply_unit(_apply_fx(db, sc_then, model_ccy, out_ccy, rise_y, rise_q,
+                                        team_id=cost_model.team_id), model_unit, out_unit)
+    price_change_pct = ((current_actual / price_then - 1) * 100
+                        if price_then and current_actual is not None else None)
+    sc_change_pct = ((current_sc / sc_then - 1) * 100) if sc_then else None
+    # Last year's price moved by exactly what its costs did.
+    fair_now = (price_then * current_sc / sc_then) if (price_then and sc_then) else None
+
+    # One money headline: today's gap x the last four quarters' volume.
+    vol_4q = None
+    if raw_volumes:
+        last4 = {_advance_quarter(last_y, last_q, -k) for k in range(4)}
+        vol_4q = sum(v for k, v in raw_volumes.items() if k in last4) or None
+    annual_now = (current_gap * vol_4q) if (current_gap is not None and vol_4q) else None
+
+    others = _other_supplier_prices(db, cost_model, out_ccy, out_unit)
+    counter = _counter_range(current_sc, current_floor, current_actual, fair_now, others)
 
     return BriefResult(
         product_name=cost_model.product.name,
@@ -1021,6 +1075,94 @@ def calculate_brief(
         narrative=narrative,
         drivers=drivers,
         data_gaps=data_gaps,
+        cost_model_id=cost_model.id,
+        product_id=cost_model.product_id,
+        supplier_id=cost_model.supplier_id,
+        region=region,
+        incoterm=cost_model.incoterm,
+        negotiation_state=getattr(cost_model, "negotiation_state", None) or "none",
+        narrative_source="rules",
+        rise_from_label=rise_label,
+        rise_from_year=rise_y,
+        rise_from_quarter=rise_q,
+        price_then=round(price_then, 4) if price_then is not None else None,
+        should_cost_then=round(sc_then, 4) if sc_then is not None else None,
+        price_change_pct=round(price_change_pct, 2) if price_change_pct is not None else None,
+        should_cost_change_pct=round(sc_change_pct, 2) if sc_change_pct is not None else None,
+        fair_price_now=round(fair_now, 4) if fair_now is not None else None,
+        volume_last_4q=round(vol_4q, 3) if vol_4q else None,
+        annual_cost_now=round(annual_now, 2) if annual_now is not None else None,
+        counter=counter,
+        other_suppliers=others,
+    )
+
+
+def _other_supplier_prices(db: Session, cost_model: CostModel, out_ccy: str,
+                           out_unit: str) -> list[OtherSupplierPrice]:
+    """What the team pays other suppliers for the same product: each other
+    cost model's latest recorded price, in the brief's currency and unit, with
+    its should-cost at that quarter. Team data only (RLS scopes the query)."""
+    others = (
+        db.query(CostModel)
+        .filter(CostModel.team_id == cost_model.team_id,
+                CostModel.product_id == cost_model.product_id,
+                CostModel.id != cost_model.id)
+        .all()
+    )
+    out: list[OtherSupplierPrice] = []
+    for cm in others:
+        latest = (
+            db.query(ActualPrice)
+            .filter(ActualPrice.cost_model_id == cm.id)
+            .order_by(ActualPrice.year.desc(), ActualPrice.quarter.desc())
+            .first()
+        )
+        if latest is None:
+            continue
+        y, q = latest.year, latest.quarter
+        unit = cm.product.unit if cm.product else out_unit
+        price = _apply_unit(_apply_fx(db, float(latest.price), cm.currency, out_ccy, y, q,
+                                      team_id=cm.team_id), unit, out_unit)
+        sc = should_cost_for_period(db, cm, y, q)
+        if sc is not None:
+            sc = _apply_unit(_apply_fx(db, sc, cm.currency, out_ccy, y, q, team_id=cm.team_id),
+                             unit, out_unit)
+        out.append(OtherSupplierPrice(
+            cost_model_id=cm.id,
+            supplier_name=cm.supplier.name if cm.supplier else None,
+            destination_country=cm.destination_country,
+            incoterm=cm.incoterm,
+            price=round(price, 4),
+            period_label=_period_label(y, q),
+            should_cost=round(sc, 4) if sc is not None else None,
+            gap_pct=round((price - sc) / sc * 100, 2) if sc else None,
+        ))
+    out.sort(key=lambda o: o.price)
+    return out
+
+
+def _counter_range(should_cost: float, floor: float | None, ask: float | None,
+                   fair_now: float | None, others: list[OtherSupplierPrice]) -> CounterRange | None:
+    """The recommended counter. Every bound is a named number, never an
+    invented percentage: open at last year's price moved by its costs when that
+    is lower than the should-cost (never below the floor), settle at the
+    should-cost, and go no higher than the cheapest price the team already pays
+    another supplier for the same product, when that sits between the
+    should-cost and their ask. None when they are not asking above should-cost."""
+    if ask is None or should_cost is None or ask <= should_cost:
+        return None
+    open_, open_basis = should_cost, "should_cost"
+    if fair_now is not None and fair_now < should_cost:
+        open_, open_basis = fair_now, "fair_rise"
+    if floor is not None and open_ < floor:
+        open_, open_basis = floor, "floor"
+    ceiling, ceiling_basis, ceiling_supplier = should_cost, "should_cost", None
+    alt = next((o for o in others if should_cost < o.price < ask), None)
+    if alt is not None:
+        ceiling, ceiling_basis, ceiling_supplier = alt.price, "alternative", alt.supplier_name
+    return CounterRange(
+        open=round(open_, 4), target=round(should_cost, 4), ceiling=round(ceiling, 4),
+        open_basis=open_basis, ceiling_basis=ceiling_basis, ceiling_supplier=ceiling_supplier,
     )
 
 

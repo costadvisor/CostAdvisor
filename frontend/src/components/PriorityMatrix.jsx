@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import exportCsv from '../utils/exportCsv';
-import { fmtMoney } from '../utils/currency';
+import { SPEND_NOTE, fmtMoney } from '../utils/currency';
 
 /* Scrum 20 — Procurement Priority Matrix.
- * A 2×2 scatter of index volatility (x) vs spend exposure (y) per product,
+ * A 2×2 scatter of index volatility (x) vs spend (y) per product,
  * split at the portfolio medians into act-now / hedge / monitor / low-priority.
  * Custom inline SVG (the app builds its own charts — no chart lib). Colours are
  * resolved from CSS tokens to concrete values so the PNG export renders them. */
@@ -46,7 +46,7 @@ export default function PriorityMatrix({ data, loading, error }) {
     return (
       <div className="ca-card" style={{ textAlign: 'center', padding: 48 }}>
         <div style={{ color: 'var(--text-secondary)' }}>
-          No spend exposure yet — add volumes to your cost models so products can be placed by spend against volatility.
+          No spend recorded. Prices and volumes on the cost models place each product by spend against volatility.
         </div>
       </div>
     );
@@ -62,10 +62,11 @@ export default function PriorityMatrix({ data, loading, error }) {
 
   // A little headroom so the largest point is not cut by the plot edge.
   const maxVol = Math.max(data.volatility_threshold * 2, ...priced.map(i => i.volatility_pct), 1) * 1.04;
-  const maxExp = Math.max(data.exposure_threshold * 2, ...priced.map(i => i.spend_exposure), 1) * 1.06;
+  // The y-axis is Spend (`spend`); `exposure_threshold` is its median.
+  const maxExp = Math.max(data.exposure_threshold * 2, ...priced.map(i => i.spend), 1) * 1.06;
 
   const xOf = (v) => pad.l + Math.min(1, v / maxVol) * plotW;
-  const yOf = (e) => pad.t + plotH - Math.min(1, e / maxExp) * plotH;   // invert: high exposure = top
+  const yOf = (e) => pad.t + plotH - Math.min(1, e / maxExp) * plotH;   // invert: high spend = top
   const xThr = xOf(data.volatility_threshold);
   const yThr = yOf(data.exposure_threshold);
 
@@ -81,8 +82,8 @@ export default function PriorityMatrix({ data, loading, error }) {
 
   const handleCsv = () => exportCsv(
     'priority-matrix.csv',
-    ['Product', 'Supplier', 'Region', 'Volatility %', `Spend Exposure (${data.reporting_currency})`, 'Quadrant'],
-    items.map(i => [i.product_name, i.supplier_name || '', i.region, i.volatility_pct, i.spend_exposure, QUADRANT[i.quadrant]?.label || i.quadrant]),
+    ['Product', 'Supplier', 'Region', 'Volatility %', `Spend, last 4 quarters (${data.reporting_currency})`, 'Quadrant'],
+    items.map(i => [i.product_name, i.supplier_name || '', i.region, i.volatility_pct, i.spend, QUADRANT[i.quadrant]?.label || i.quadrant]),
   );
 
   const handlePng = () => {
@@ -150,13 +151,13 @@ export default function PriorityMatrix({ data, loading, error }) {
           </text>
           <text x={16} y={pad.t + plotH / 2} fontSize="12" fontWeight="600" fill={colors.text} textAnchor="middle"
             transform={`rotate(-90 16 ${pad.t + plotH / 2})`}>
-            Spend exposure ({data.reporting_currency}) →
+            Spend, last 4 quarters ({data.reporting_currency}) →
           </text>
 
           {/* points */}
           {priced.map(i => {
             const cx = xOf(i.volatility_pct);
-            const cy = yOf(i.spend_exposure);
+            const cy = yOf(i.spend);
             const c = colors[i.quadrant] || colors.low_priority;
             return (
               <g key={i.cost_model_id}
@@ -171,7 +172,7 @@ export default function PriorityMatrix({ data, loading, error }) {
       </div>
 
       <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8, lineHeight: 1.6 }}>
-        Spend exposure = today's should-cost × the last four quarters of volume on record, in {data.reporting_currency}.
+        {SPEND_NOTE} In {data.reporting_currency}.
         {' '}Volatility = spread (standard deviation) of the should-cost's last four quarter-on-quarter changes.
         {' '}The dashed lines are the portfolio medians.
       </div>
@@ -182,7 +183,7 @@ export default function PriorityMatrix({ data, loading, error }) {
           {hover.supplier_name ? ` · ${hover.supplier_name}` : ''} · {hover.region}
           <span style={{ marginLeft: 10, color: 'var(--muted)' }}>
             volatility <strong style={{ color: 'var(--text)' }}>{hover.volatility_pct.toFixed(2)}%</strong>
-            {'  ·  '}exposure <strong style={{ color: 'var(--text)' }}>{fmtExp(hover.spend_exposure)}</strong>
+            {'  ·  '}spend <strong style={{ color: 'var(--text)' }}>{fmtExp(hover.spend)}</strong> a year
             {'  ·  '}<span style={{ color: colors[hover.quadrant] }}>{QUADRANT[hover.quadrant]?.label}</span>
           </span>
         </div>

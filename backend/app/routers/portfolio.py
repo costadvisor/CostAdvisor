@@ -46,6 +46,45 @@ def _team_cost_models(db: Session, team_id: uuid.UUID) -> list[CostModel]:
     )
 
 
+# ── One "needs an answer" rule (journeys fix round, Nov 2026) ──────────────────
+#
+# The J1 home, My products, My suppliers, Alerts, Monitor, Negotiations and
+# Forecast all ask the same question of a line: does it still need an answer?
+# A line does when it is priced past the team's threshold (flag_price_drift)
+# and its negotiation is not closed. A recorded outcome ("Agreed") takes the
+# line out of the queue; a line in negotiation or under review stays in it.
+# Every page reads this rule (or the `status` / `needs_answer` fields built
+# from it on each summary row) instead of carrying its own copy.
+
+def needs_answer(flag_price_drift: bool, negotiation_state: str | None) -> bool:
+    """A line needs an answer when it is past the team's threshold and its
+    negotiation is not agreed."""
+    return bool(flag_price_drift) and (negotiation_state or "none") != "agreed"
+
+
+def line_status(*, has_price: bool, flag_price_drift: bool, flag_below: bool,
+                gap: float | None, negotiation_state: str | None) -> str:
+    """A priced line's status, in the vocabulary of My products
+    (frontend components/lists/listMeta.STATUS):
+
+        no_price   no price paid on record yet
+        agreed     the negotiation closed with a recorded outcome
+        above      needs an answer (past the threshold, not agreed)
+        below      under should-cost by more than the threshold
+        watch      above should-cost, under the threshold
+        on_target  at should-cost
+    """
+    if not has_price:
+        return "no_price"
+    if (negotiation_state or "none") == "agreed":
+        return "agreed"
+    if needs_answer(flag_price_drift, negotiation_state):
+        return "above"
+    if flag_below:
+        return "below"
+    return "watch" if (gap or 0) > 0 else "on_target"
+
+
 def _should_cost_today(db: Session, cm: CostModel) -> float:
     """The should-cost at the latest quarter with data — what "should-cost now"
     means on every portfolio view and on the brief (latest_data_quarter). With
@@ -83,6 +122,20 @@ class PortfolioModelSummary(BaseModel):
     # Paying less than should-cost by more than the threshold: worth knowing,
     # never an alert (a sign-blind flag labelled these "Above should-cost").
     flag_below_should_cost: bool = False
+    # Journeys fix round: the line's negotiation flag, its status and whether
+    # it still needs an answer (line_status / needs_answer above), so every
+    # page applies one rule.
+    negotiation_state: str = "none"
+    status: str | None = None
+    needs_answer: bool = False
+    # "€ a year at today's gap": the gap per unit × the volume of the last
+    # four quarters with a volume (product_home._volume_last_quarters, the
+    # definition the product home and the J1 home use), in the line's own
+    # currency. Signed: negative when paying under should-cost. None with no
+    # volume on record. `cumulative_impact` above stays the old figure (gap ×
+    # ALL volume on record) for the callers that pin it.
+    per_year: float | None = None
+    volume_4q: float | None = None
 
 
 class PortfolioKPIs(BaseModel):
@@ -90,6 +143,11 @@ class PortfolioKPIs(BaseModel):
     models_flagged: int
     largest_single_exposure: float
     largest_exposure_model_id: uuid.UUID | None
+    # Journeys fix round: Σ per_year over the lines priced above should-cost,
+    # in the reporting currency (the figure the J1 home and My products show
+    # as "€ a year at today's gap"), and how many lines need an answer.
+    total_per_year: float = 0.0
+    needs_answer: int = 0
 
 
 class PortfolioResponse(BaseModel):
@@ -133,8 +191,12 @@ def _portfolio_summary(db: Session, team_id: uuid.UUID, reporting_currency: str)
             qty = quantity_in_product_unit(float(volume), unit, product_unit[cm_id])
             total_volume_by_cm[cm_id] = total_volume_by_cm.get(cm_id, 0.0) + qty
 
+    from app.services.product_home import _volume_last_quarters
+
     summaries = []
     total_exposure = 0.0
+    total_per_year = 0.0
+    needs_answer_count = 0
     largest_exposure = 0.0
     largest_exposure_id = None
     models_flagged = 0
@@ -214,6 +276,25 @@ def _portfolio_summary(db: Session, team_id: uuid.UUID, reporting_currency: str)
             largest_exposure = fx_exposure    # in the reporting currency, like the total
             largest_exposure_id = cm.id
 
+        # Money a year at today's gap, counted in the total only when the line
+        # is priced above should-cost, converted like the exposure.
+        vol_4q, _span = _volume_last_quarters(db, cm)
+        per_year = (gap * vol_4q) if (gap is not None and vol_4q) else None
+        if per_year is not None and per_year > 0:
+            fx_per_year = per_year
+            if cm.currency != reporting_currency:
+                try:
+                    fx_per_year = convert_price(db, per_year, cm.currency, reporting_currency, to_y, to_q)
+                except Exception:
+                    fx_per_year = per_year
+            total_per_year += fx_per_year
+
+        state = cm.negotiation_state or "none"
+        status = line_status(has_price=latest_actual is not None, flag_price_drift=flag_price_drift,
+                             flag_below=flag_below, gap=gap, negotiation_state=state)
+        is_needs = needs_answer(flag_price_drift, state)
+        needs_answer_count += int(is_needs)
+
         summaries.append(PortfolioModelSummary(
             cost_model_id=cm.id,
             product_name=cm.product.name,
@@ -235,6 +316,13 @@ def _portfolio_summary(db: Session, team_id: uuid.UUID, reporting_currency: str)
             flag_index_moved=flag_index_moved,
             flag_price_drift=flag_price_drift,
             flag_below_should_cost=flag_below,
+            negotiation_state=state,
+            status=status,
+            needs_answer=is_needs,
+            # Whole money, rounded once (as the J1 home rounds it), so a
+            # page never rounds an already-rounded figure up a euro.
+            per_year=round(per_year) if per_year is not None else None,
+            volume_4q=round(vol_4q, 1) if vol_4q else None,
         ))
 
     # Sort by exposure (money overpaid) descending
@@ -247,6 +335,8 @@ def _portfolio_summary(db: Session, team_id: uuid.UUID, reporting_currency: str)
             models_flagged=models_flagged,
             largest_single_exposure=round(largest_exposure, 2),
             largest_exposure_model_id=largest_exposure_id,
+            total_per_year=round(total_per_year, 2),
+            needs_answer=needs_answer_count,
         ),
     )
 
@@ -261,7 +351,15 @@ class PriorityMatrixItem(BaseModel):
     currency: str
     current_should_cost: float
     volatility_pct: float       # stdev of QoQ % change in should-cost over trailing quarters
-    spend_exposure: float       # should-cost × trailing-4Q volume, in reporting currency
+    # Spend (consolidation, Nov 2026): what was paid over the last four quarters
+    # with a volume, each quarter's price × its volume, in the reporting
+    # currency — the strategy engine's yearly spend (TeamContext.spend), the
+    # figure My products, My suppliers, the product page and the categories
+    # show. The quadrants split on it.
+    spend: float = 0.0
+    # The older figure, kept for its callers: today's should-cost × the
+    # trailing four quarters' volume. No page shows it.
+    spend_exposure: float
     has_volume: bool
     quadrant: str               # act_now | hedge | monitor | low_priority
 
@@ -270,11 +368,12 @@ class PriorityMatrixResponse(BaseModel):
     items: list[PriorityMatrixItem]
     reporting_currency: str
     volatility_threshold: float
+    # The median spend the quadrants split on (named for the older axis).
     exposure_threshold: float
 
 
-def _quadrant(vol: float, exp: float, vol_thr: float, exp_thr: float) -> str:
-    hi_vol, hi_exp = vol >= vol_thr, exp >= exp_thr
+def _quadrant(vol: float, spend: float, vol_thr: float, spend_thr: float) -> str:
+    hi_vol, hi_exp = vol >= vol_thr, spend >= spend_thr
     if hi_vol and hi_exp:
         return "act_now"       # volatile AND big spend — negotiate/hedge now
     if not hi_vol and hi_exp:
@@ -291,20 +390,24 @@ def priority_matrix(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Score every product on index volatility (x) vs spend exposure (y) so a
-    buyer can triage the portfolio into act-now / hedge / monitor / low-priority.
+    """Score every product on index volatility (x) vs spend (y) so a buyer can
+    triage the portfolio into act-now / hedge / monitor / low-priority.
 
     Volatility = stdev of quarter-on-quarter % change in the should-cost over the
     trailing quarters (should-cost tracks the indices, so this is index-driven
-    volatility). Spend exposure = current should-cost × trailing-4-quarter volume,
-    converted to the reporting currency for cross-product comparability."""
+    volatility). Spend = what was paid over the last four quarters with a
+    volume, each quarter's price × its volume, in the reporting currency
+    (services.strategy TeamContext.spend, the one spend figure)."""
     require_permission(db, current_user, team_id, "costing.view")
     with index_lookup_cache():
         return _priority_matrix(db, team_id, reporting_currency)
 
 
 def _priority_matrix(db: Session, team_id: uuid.UUID, reporting_currency: str) -> PriorityMatrixResponse:
+    from app.services.strategy import TeamContext
+
     cost_models = _team_cost_models(db, team_id)
+    spend_by_cm = TeamContext(db, team_id, reporting_currency).spend()
     rows = []
     for cm in cost_models:
         fv = cm.current_formula
@@ -333,7 +436,6 @@ def _priority_matrix(db: Session, team_id: uuid.UUID, reporting_currency: str) -
         )
         trailing_vol = sum(quantity_in_product_unit(float(v.volume), v.unit, cm.product.unit)
                            for v in vols)
-        has_volume = trailing_vol > 0
         sc_reporting = current_sc
         if cm.currency != reporting_currency:
             try:
@@ -342,6 +444,7 @@ def _priority_matrix(db: Session, team_id: uuid.UUID, reporting_currency: str) -
             except Exception:
                 sc_reporting = current_sc
         spend_exposure = sc_reporting * trailing_vol
+        ms = spend_by_cm.get(cm.id)
 
         rows.append({
             "cost_model_id": cm.id,
@@ -351,26 +454,28 @@ def _priority_matrix(db: Session, team_id: uuid.UUID, reporting_currency: str) -
             "currency": cm.currency,
             "current_should_cost": round(current_sc, 4),
             "volatility_pct": round(volatility, 3),
+            "spend": round(ms.value, 2) if (ms and ms.has_volume) else 0.0,
             "spend_exposure": round(spend_exposure, 2),
-            "has_volume": has_volume,
+            # On the spend axis only with a priced quarter that has a volume.
+            "has_volume": bool(ms and ms.has_volume),
         })
 
     # Thresholds = median of each axis (across products with real spend for the
-    # exposure axis) so the 2×2 splits this portfolio, not an arbitrary constant.
+    # spend axis) so the 2×2 splits this portfolio, not an arbitrary constant.
     vol_vals = [r["volatility_pct"] for r in rows]
-    exp_vals = [r["spend_exposure"] for r in rows if r["has_volume"]]
+    spend_vals = [r["spend"] for r in rows if r["spend"] > 0]
     vol_thr = statistics.median(vol_vals) if vol_vals else 0.0
-    exp_thr = statistics.median(exp_vals) if exp_vals else 0.0
+    spend_thr = statistics.median(spend_vals) if spend_vals else 0.0
 
     items = [
-        PriorityMatrixItem(**r, quadrant=_quadrant(r["volatility_pct"], r["spend_exposure"], vol_thr, exp_thr))
+        PriorityMatrixItem(**r, quadrant=_quadrant(r["volatility_pct"], r["spend"], vol_thr, spend_thr))
         for r in rows
     ]
     return PriorityMatrixResponse(
         items=items,
         reporting_currency=reporting_currency,
         volatility_threshold=round(vol_thr, 3),
-        exposure_threshold=round(exp_thr, 2),
+        exposure_threshold=round(spend_thr, 2),
     )
 
 
@@ -532,3 +637,42 @@ def buy_window_verdict(
     require_permission(db, current_user, cm.team_id, "costing.view")
     with index_lookup_cache():
         return _lock_hold_verdict(db, cm, horizon_quarters)
+
+
+# ── Journeys build: one product home (/portfolio/:id) ────────────────────────
+
+@router.get("/product-home/{cost_model_id}")
+def product_home(
+    cost_model_id: uuid.UUID,
+    from_year: int | None = Query(None, ge=2000, le=2100),
+    from_quarter: int | None = Query(None, ge=1, le=4),
+    to_year: int | None = Query(None, ge=2000, le=2100),
+    to_quarter: int | None = Query(None, ge=1, le=4),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Everything the product home answers first, in one read: should-cost now
+    vs the last price paid, "is this rise fair?" over a window (default: the
+    last four quarters to the latest price), the team's other suppliers of the
+    product, the Library product it is built on, the strategy actions that name
+    it and the recorded outcome. Numbers come from the existing engines; see
+    services/product_home.py for each definition."""
+    from app.services import product_home as svc
+
+    cm = (
+        db.query(CostModel)
+        .options(
+            selectinload(CostModel.formula_versions).selectinload(FormulaVersion.components),
+            joinedload(CostModel.product),
+            joinedload(CostModel.supplier),
+        )
+        .filter(CostModel.id == cost_model_id)
+        .first()
+    )
+    if not cm:
+        raise HTTPException(status_code=404, detail="Cost model not found")
+    require_permission(db, current_user, cm.team_id, "costing.view")
+    from_yq = (from_year, from_quarter) if from_year and from_quarter else None
+    to_yq = (to_year, to_quarter) if to_year and to_quarter else None
+    with index_lookup_cache():
+        return svc.build(db, current_user, cm, from_yq, to_yq)

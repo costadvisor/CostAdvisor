@@ -1,8 +1,12 @@
 import json
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +33,8 @@ from app.schemas.formula_template import (
     FormulaTemplateUpdate,
     FormulaTemplateOut,
     FormulaTemplateForkRequest,
+    WEIGHT_SUM_TOLERANCE,
+    FormulaComponentIn,
     FormulaComponentsReplace,
     FormulaComponentOut,
     FormulaCoverageIn,
@@ -266,6 +272,9 @@ def _enrich_with_emails(db: Session, templates: list[FormulaTemplate]) -> list[F
 @router.get("/", response_model=list[FormulaTemplateOut])
 def list_formulas(
     team_id: uuid.UUID,
+    code: list[str] | None = Query(
+        None, description="One chemical's recipes: catalogue codes (PIDs), repeat the key for "
+                          "several. Absent = the whole list."),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -275,8 +284,19 @@ def list_formulas(
     absorbed or withdrawn card, or one with no live combo, is not listed. A
     by-id read (`GET /{template_id}` and the per-template routes) still opens
     it, so an existing link to such a card keeps working.
+
+    **One list, two readers.** The Cost Model Builder's recipe picker reads
+    the whole list. A chemical's Recipe tab in the Library reads the same
+    list narrowed with `code`: the catalogue templates with those codes and
+    this team's own recipes made from them (a team copy keeps its origin's
+    code and `origin_id`). A by-code read is a lookup, like a by-id read, so
+    it answers a card the grid does not list: a group card is priced by its
+    members, which are absorbed and never listed on their own.
     """
     require_permission(db, current_user, team_id, "formulas.view")
+    codes = sorted({c.strip() for c in code or [] if c and c.strip()})
+    if code is not None:
+        return _enrich_with_emails(db, _recipes_by_code(db, team_id, codes))
     templates = (
         db.query(FormulaTemplate)
         .filter(platform_or_team_listed_clause(team_id))
@@ -284,6 +304,30 @@ def list_formulas(
         .all()
     )
     return _enrich_with_emails(db, templates)
+
+
+def _recipes_by_code(db: Session, team_id: uuid.UUID, codes: list[str]) -> list[FormulaTemplate]:
+    """The catalogue templates with these codes, then this team's own made
+    from them (same code, or a copy of one of them). Never another team's."""
+    if not codes:
+        return []
+    platform = (
+        db.query(FormulaTemplate)
+        .filter(FormulaTemplate.team_id.is_(None), FormulaTemplate.code.in_(codes))
+        .order_by(FormulaTemplate.name)
+        .all()
+    )
+    origin_ids = [t.id for t in platform]
+    made_from = FormulaTemplate.code.in_(codes)
+    if origin_ids:
+        made_from = or_(made_from, FormulaTemplate.origin_id.in_(origin_ids))
+    team = (
+        db.query(FormulaTemplate)
+        .filter(FormulaTemplate.team_id == team_id, made_from)
+        .order_by(FormulaTemplate.name)
+        .all()
+    )
+    return platform + team
 
 
 @router.post("/", response_model=FormulaTemplateOut, status_code=201)
@@ -313,12 +357,16 @@ def create_formula(
                           new_value={"name": data.name,
                                      "platform": data.team_id is None})
 
+    # Response built before commit, as replace_components does: the
+    # transaction-local RLS settings reset on commit, so a post-commit
+    # re-query of a team's own template came back empty (a 500 after the row
+    # was already saved).
+    db.flush()
+    db.refresh(template)
+    out = _enrich_with_emails(db, [template])[0]
+    out.creator_email = current_user.email
     db.expunge(template)
     db.commit()
-
-    refreshed = db.query(FormulaTemplate).filter(FormulaTemplate.id == template.id).first()
-    out = _enrich_with_emails(db, [refreshed])[0]
-    out.creator_email = current_user.email
     return out
 
 
@@ -353,13 +401,16 @@ def update_formula(
                           previous_value=prev,
                           new_value={"name": template.name})
 
+    # Response built before commit, as replace_components does: the
+    # transaction-local RLS settings reset on commit, so a post-commit
+    # re-query of a team's own template came back empty (a 500 after the row
+    # was already saved).
     db.flush()
+    db.refresh(template)
+    out = _enrich_with_emails(db, [template])[0]
+    out.creator_email = current_user.email
     db.expunge(template)
     db.commit()
-
-    refreshed = db.query(FormulaTemplate).filter(FormulaTemplate.id == template_id).first()
-    out = _enrich_with_emails(db, [refreshed])[0]
-    out.creator_email = current_user.email
     return out
 
 
@@ -409,11 +460,17 @@ def fork_formula(
 
     # Copy the weighted recipe. input_template_id chaining is left pointing at the
     # platform originals (team formulas may chain platform templates — Scrum 58 scope).
+    # The variant, category and type code travel too: a region priced in two
+    # variants (bentonite activated / natural) is two line sets and two
+    # coverage rows, and copying them without their variant collapsed both
+    # onto one key (the coverage copy then hit its unique constraint).
     for c in db.query(FormulaTemplateComponent).filter(FormulaTemplateComponent.template_id == source.id).all():
         db.add(FormulaTemplateComponent(
             template_id=fork.id, name=c.name, component_type=c.component_type,
             commodity_id=c.commodity_id, input_template_id=c.input_template_id,
-            region=c.region, weight_pct=c.weight_pct, is_proxy=c.is_proxy, sort_order=c.sort_order,
+            region=c.region, variant=c.variant, cost_category=c.cost_category,
+            type_code_id=c.type_code_id, line_proxy_status=c.line_proxy_status,
+            weight_pct=c.weight_pct, is_proxy=c.is_proxy, sort_order=c.sort_order,
         ))
     # Copy per-region coverage (base price / margin). A combo the source has
     # withdrawn is not copied: the fork starts from what is priced today.
@@ -429,7 +486,8 @@ def fork_formula(
             FormulaRegionCoverage.template_id == source.id,
             FormulaRegionCoverage.withdrawn_at.is_(None)).all():
         db.add(FormulaRegionCoverage(
-            template_id=fork.id, region=cov.region, base_price=cov.base_price,
+            template_id=fork.id, region=cov.region, variant=cov.variant,
+            base_price=cov.base_price,
             currency=cov.currency, margin_pct=cov.margin_pct,
             base_year=cov.base_year, base_quarter=cov.base_quarter,
             data_confidence=cov.data_confidence, coverage_tier=cov.coverage_tier,
@@ -443,12 +501,16 @@ def fork_formula(
 
     log_event(db, data.team_id, current_user.id, "fork", "formula_template",
               str(fork.id), new_value={"name": fork.name, "origin_id": str(source.id)})
+    # Response built before commit, as replace_components does: the
+    # transaction-local RLS settings reset on commit, so a post-commit
+    # re-query of a team's own template came back empty (a 500 after the row
+    # was already saved).
+    db.flush()
+    db.refresh(fork)
+    out = _enrich_with_emails(db, [fork])[0]
+    out.creator_email = current_user.email
     db.expunge(fork)
     db.commit()
-
-    refreshed = db.query(FormulaTemplate).filter(FormulaTemplate.id == fork.id).first()
-    out = _enrich_with_emails(db, [refreshed])[0]
-    out.creator_email = current_user.email
     return out
 
 
@@ -586,44 +648,75 @@ def _require_template_edit(db: Session, current_user: User, template: FormulaTem
         require_permission(db, current_user, template.team_id, "formulas.edit")
 
 
-@router.get("/{template_id}/components", response_model=list[FormulaComponentOut])
+class ComponentLineIn(FormulaComponentIn):
+    """One weighted line as the components PUT takes it.
+
+    A superset of FormulaComponentIn, for a team copy's regional lines:
+    - `name` runs to the column's 255 (catalogue labels reach 202 characters);
+    - `id` names the row of the same set the line comes from, so the fields
+      the editor does not show (type code, proxy reading) travel with it;
+    - `cost_category` is the line's part of the cost. Omitted, it is carried
+      from that row; the costing engine keeps a `margin` line out of the floor.
+    Without `?region=` the PUT still validates against FormulaComponentsReplace.
+    """
+    id: uuid.UUID | None = None
+    name: str = Field(min_length=1, max_length=255)
+    cost_category: Literal["feedstock", "utility", "margin", "fixed", "packaging"] | None = None
+
+
+class ComponentLinesReplace(BaseModel):
+    components: list[ComponentLineIn]
+
+    @model_validator(mode="after")
+    def _check_weights_sum(self):
+        if self.components:
+            total = sum(c.weight_pct for c in self.components)
+            if abs(total - 100.0) > WEIGHT_SUM_TOLERANCE:
+                raise ValueError(f"component weights must sum to 100 (got {total:g})")
+        return self
+
+
+class ComponentLineOut(FormulaComponentOut):
+    """FormulaComponentOut plus what a regional line carries (additive)."""
+    variant: str = ""
+    cost_category: str | None = None
+    type_code_id: int | None = None
+    line_proxy_status: str | None = None
+
+
+_LEGACY_LINE_FIELDS = set(FormulaComponentIn.model_fields)
+
+
+@router.get("/{template_id}/components", response_model=list[ComponentLineOut])
 def list_components(
     template_id: uuid.UUID,
     team_id: uuid.UUID,
     region: str | None = None,
+    variant: str | None = Query(None, description="With a region: one variant's set of a region priced twice"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Without a region: the template-level (region-NULL) lines the API
     manages. With one: that exact region's seeded line set (no fallback —
-    use /resolve for resolved views)."""
+    use /resolve for resolved views), narrowed to one variant when asked."""
     require_permission(db, current_user, team_id, "formulas.view")
     _get_visible_template(db, template_id, team_id)
-    return (
-        db.query(FormulaTemplateComponent)
-        .filter(
-            FormulaTemplateComponent.template_id == template_id,
-            FormulaTemplateComponent.region == region if region is not None
-            else FormulaTemplateComponent.region.is_(None),
-        )
-        .order_by(FormulaTemplateComponent.sort_order)
-        .all()
+    q = db.query(FormulaTemplateComponent).filter(
+        FormulaTemplateComponent.template_id == template_id,
+        FormulaTemplateComponent.region == region if region is not None
+        else FormulaTemplateComponent.region.is_(None),
     )
+    if region is not None and variant is not None:
+        q = q.filter(FormulaTemplateComponent.variant == variant)
+    return q.order_by(FormulaTemplateComponent.sort_order).all()
 
 
-@router.put("/{template_id}/components", response_model=list[FormulaComponentOut])
-def replace_components(
-    template_id: uuid.UUID,
-    data: FormulaComponentsReplace,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Replace the template's weighted lines as a block (weights sum to 100)."""
-    template = _get_visible_template(db, template_id)
-    _require_template_edit(db, current_user, template)
-
+def _check_line_targets(db: Session, template: FormulaTemplate, components) -> None:
+    """Referenced indexes exist; chained inputs are visible, scope-compatible,
+    acyclic and within depth."""
+    template_id = template.id
     # Referenced commodity indexes must exist (friendlier than the FK error).
-    commodity_ids = {c.commodity_id for c in data.components if c.commodity_id is not None}
+    commodity_ids = {c.commodity_id for c in components if c.commodity_id is not None}
     if commodity_ids:
         found = {
             row[0]
@@ -633,8 +726,7 @@ def replace_components(
         if missing:
             raise HTTPException(status_code=400, detail=f"Unknown commodity index id(s): {sorted(missing)}")
 
-    # Chained inputs: must be visible, scope-compatible, acyclic, within depth.
-    for comp in data.components:
+    for comp in components:
         if comp.component_type != "formula":
             continue
         if comp.input_template_id == template_id:
@@ -661,9 +753,59 @@ def replace_components(
         except FormulaChainError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
-    # Only the template-level (region-NULL) set is API-managed; the seeded
+
+def _invalidate_sign_offs(db: Session, template_id: uuid.UUID) -> int:
+    # Editing the recipe is exactly what the sign-off fingerprint exists for: a
+    # combo an expert vouched for whose weights have since changed has to return
+    # to the queue rather than keep its green tick.
+    invalidated = 0
+    for coverage in db.query(FormulaRegionCoverage).filter(
+            FormulaRegionCoverage.template_id == template_id).all():
+        if apply_assessment(db, coverage).sign_off_invalidated:
+            invalidated += 1
+    return invalidated
+
+
+@router.put("/{template_id}/components", response_model=list[ComponentLineOut])
+def replace_components(
+    template_id: uuid.UUID,
+    data: ComponentLinesReplace,
+    region: str | None = Query(None, description="A team formula's line set for this region "
+                                                 "(the set /resolve reads first there)"),
+    variant: str | None = Query(None, description="With a region priced twice: which variant's set"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Replace a template's weighted lines as a block (weights sum to 100).
+
+    Without `region`: the template-level (region-NULL) lines, as always.
+
+    With `region` (team formulas only): the line set of exactly that region
+    and variant. It is the set `/resolve` and the cost model builder read
+    first at that region, so a team copy of a default formula can have its
+    lines edited. A region with no set of its own gets one. Other regions,
+    other variants and the default formula it was copied from are untouched.
+    """
+    template = _get_visible_template(db, template_id)
+    _require_template_edit(db, current_user, template)
+
+    if region is not None:
+        return _replace_region_lines(db, current_user, template, region, variant, data.components)
+
+    # The template-level set keeps its own contract (names up to 64, no
+    # category or row id): check the body against the original payload.
+    try:
+        legacy = FormulaComponentsReplace.model_validate({
+            "components": [c.model_dump(include=_LEGACY_LINE_FIELDS) for c in data.components],
+        })
+    except ValidationError as e:
+        raise RequestValidationError(e.errors(include_url=False, include_context=False))
+
+    _check_line_targets(db, template, legacy.components)
+
+    # Only the template-level (region-NULL) set is API-managed here; the seeded
     # per-region combo recipes (Scrum 60) are owned by the seed loader and
-    # must survive an API edit.
+    # must survive this edit.
     db.query(FormulaTemplateComponent).filter(
         FormulaTemplateComponent.template_id == template_id,
         FormulaTemplateComponent.region.is_(None),
@@ -680,19 +822,12 @@ def replace_components(
             is_proxy=c.is_proxy,
             sort_order=c.sort_order if c.sort_order else i,
         )
-        for i, c in enumerate(data.components)
+        for i, c in enumerate(legacy.components)
     ]
     db.add_all(rows)
     db.flush()
 
-    # Editing the recipe is exactly what the sign-off fingerprint exists for: a
-    # combo an expert vouched for whose weights have since changed has to return
-    # to the queue rather than keep its green tick.
-    invalidated = 0
-    for coverage in db.query(FormulaRegionCoverage).filter(
-            FormulaRegionCoverage.template_id == template_id).all():
-        if apply_assessment(db, coverage).sign_off_invalidated:
-            invalidated += 1
+    invalidated = _invalidate_sign_offs(db, template_id)
 
     _audit_template_event(
         db, template, current_user.id, "update", "formula_template_components",
@@ -703,7 +838,102 @@ def replace_components(
 
     # Response built before commit — the transaction-local RLS GUCs reset on
     # commit, so a post-commit re-query can come back empty.
-    out = [FormulaComponentOut.model_validate(r) for r in rows]
+    out = [ComponentLineOut.model_validate(r) for r in rows]
+    for r in rows:
+        db.expunge(r)
+    db.commit()
+    return out
+
+
+def _replace_region_lines(db: Session, current_user: User, template: FormulaTemplate,
+                          region: str, variant: str | None, components: list[ComponentLineIn]):
+    """The region-aware half of PUT /components (see replace_components)."""
+    if template.team_id is None:
+        # The default formulas' regional sets are loaded from the catalogue
+        # (Scrum 60) and must survive an API edit.
+        raise HTTPException(
+            status_code=400,
+            detail="A default formula's regional lines come from the catalogue. "
+                   "Copy it to the team to edit them.",
+        )
+    if not db.query(Region.code).filter(Region.code == region).first():
+        raise HTTPException(status_code=400, detail=f"Unknown region {region!r}")
+    if not components:
+        raise HTTPException(status_code=400, detail="A region's formula needs at least one line")
+
+    existing = (
+        db.query(FormulaTemplateComponent)
+        .filter(FormulaTemplateComponent.template_id == template.id,
+                FormulaTemplateComponent.region == region)
+        .all()
+    )
+    # A region priced twice keeps one set per variant; the edit names which.
+    present = sorted({r.variant for r in existing if r.variant})
+    chosen = (variant or "").strip()
+    if present and chosen not in present:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{region} has one set of lines per variant ({', '.join(present)}): name one",
+        )
+    if not present and chosen:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{region} has a single set of lines, without variants",
+        )
+
+    same_set = {r.id: r for r in existing if (r.variant or "") == chosen}
+    for c in components:
+        if c.id is not None and c.id not in same_set:
+            raise HTTPException(status_code=400, detail=f"Line {c.id} is not one of this set's lines")
+
+    _check_line_targets(db, template, components)
+
+    db.query(FormulaTemplateComponent).filter(
+        FormulaTemplateComponent.template_id == template.id,
+        FormulaTemplateComponent.region == region,
+        FormulaTemplateComponent.variant == chosen,
+    ).delete(synchronize_session=False)
+
+    rows = []
+    for i, c in enumerate(components):
+        old = same_set.get(c.id) if c.id is not None else None
+        # The type code and the line's proxy reading describe the index the
+        # row followed: they travel only while the line still follows it.
+        same_target = (old is not None and old.component_type == c.component_type
+                       and old.commodity_id == c.commodity_id)
+        category = c.cost_category if "cost_category" in c.model_fields_set else (
+            old.cost_category if old is not None else None)
+        rows.append(FormulaTemplateComponent(
+            template_id=template.id,
+            region=region,
+            variant=chosen,
+            name=c.name,
+            component_type=c.component_type,
+            cost_category=category,
+            commodity_id=c.commodity_id,
+            type_code_id=old.type_code_id if same_target else None,
+            input_template_id=c.input_template_id,
+            weight_pct=c.weight_pct,
+            is_proxy=c.is_proxy,
+            line_proxy_status=old.line_proxy_status if same_target else None,
+            sort_order=c.sort_order if c.sort_order else i,
+        ))
+    db.add_all(rows)
+    # The copy changed today: its "changed" date on the product's Formula tab
+    # and the Formulas page follows its lines, not only its name.
+    template.updated_at = datetime.now(timezone.utc)
+    db.flush()
+
+    invalidated = _invalidate_sign_offs(db, template.id)
+
+    _audit_template_event(
+        db, template, current_user.id, "update", "formula_template_components",
+        str(template.id),
+        new_value={"region": region, "variant": chosen, "count": len(rows),
+                   "names": [r.name for r in rows], "sign_offs_invalidated": invalidated},
+    )
+
+    out = [ComponentLineOut.model_validate(r) for r in rows]
     for r in rows:
         db.expunge(r)
     db.commit()
@@ -1158,19 +1388,78 @@ def negotiation_position(
     )
 
 
+def _variant_order(template: FormulaTemplate, region: str | None) -> list[str]:
+    """The variants of a region in the catalogue's own order (the drop's
+    combo order, the order the Library page shows them in)."""
+    from app.services.drop.common import REGION_MAP
+    out: list[str] = []
+    for combo in (template.catalog_meta or {}).get("combos") or []:
+        app_region = REGION_MAP.get(combo.get("region"), combo.get("region"))
+        v = combo.get("variant") or ""
+        if app_region == region and v and v not in out:
+            out.append(v)
+    return out
+
+
+def _one_variant(db: Session, template: FormulaTemplate, lines: list[dict], cov,
+                 resolved_region: str | None, variant: str | None):
+    """Keep one variant of a region priced twice (bentonite activated and
+    natural, talc treated and untreated).
+
+    The resolver picks a line set by region alone, so such a region used to
+    answer both variants' lines at once: twelve lines adding up to 200, which
+    the builder then renormalised into a recipe nobody wrote. Here the
+    template's own lines keep the asked variant, or the first in the
+    catalogue's order (what the Library page shows by default); lines of a
+    chained template pass as they are. A region with one recipe is untouched.
+    """
+    own = [l["component_id"] for l in lines if l["via_template_id"] == template.id]
+    if not own:
+        return lines, cov
+    variant_of = dict(
+        db.query(FormulaTemplateComponent.id, FormulaTemplateComponent.variant)
+        .filter(FormulaTemplateComponent.id.in_(own)).all()
+    )
+    present = sorted({v for v in variant_of.values() if v})
+    if not present:
+        return lines, cov
+    if variant:
+        if variant not in present:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No variant {variant!r} here; variants: {', '.join(present)}")
+        chosen = variant
+    else:
+        ordered = [v for v in _variant_order(template, resolved_region) if v in present]
+        chosen = (ordered or present)[0]
+    kept = [l for l in lines
+            if l["via_template_id"] != template.id
+            or variant_of.get(l["component_id"]) in (chosen, "", None)]
+    if resolved_region is not None:
+        cov = (db.query(FormulaRegionCoverage)
+               .filter(FormulaRegionCoverage.template_id == template.id,
+                       FormulaRegionCoverage.region == resolved_region,
+                       FormulaRegionCoverage.variant == chosen)
+               .first()) or cov
+    return kept, cov
+
+
 @router.get("/{template_id}/resolve", response_model=FormulaResolveOut)
 def resolve_formula(
     template_id: uuid.UUID,
     region: str,
     team_id: uuid.UUID,
+    variant: str | None = Query(None, description="One recipe variant of a region priced twice "
+                                                  "(e.g. treated); default: the catalogue's first"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Resolve a formula for a region: the coverage combo (with fallback
     exact → parent region → GLOBAL → Europe) plus the flattened effective
-    component lines (chained formulas expanded, weights scaled)."""
+    component lines (chained formulas expanded, weights scaled). A region
+    priced in two variants answers one of them (see `_one_variant`)."""
     require_permission(db, current_user, team_id, "formulas.view")
-    _get_visible_template(db, template_id, team_id)
+    template = _get_visible_template(db, template_id, team_id)
 
     cov, resolved_region = resolve_coverage(db, template_id, region)
     try:
@@ -1179,6 +1468,7 @@ def resolve_formula(
         # Should be unreachable for API-written data (write-time guards), but
         # seed scripts write directly — surface it rather than 500.
         raise HTTPException(status_code=400, detail=str(e))
+    lines, cov = _one_variant(db, template, lines, cov, resolved_region, variant or None)
 
     # Enrich with display names in two batch lookups.
     commodity_ids = {l["commodity_id"] for l in lines if l["commodity_id"] is not None}

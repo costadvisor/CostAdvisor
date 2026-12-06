@@ -1,23 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
 import { useToast } from '../../components/Toast';
-import { fmtPerUnit } from '../../utils/currency';
+import { HBars } from '../../components/charts';
+import Options from '../../components/product/Options';
+import {
+  NegStateChip, PriceLadder, CounterSteps, TalkingPoints, NextStep,
+  perUnit, pct, pctClass, indexHref, narrowScreen,
+} from '../../components/negotiate/answerKit';
 
-/* Guided negotiation prep (Scrum 29).
+/* Prepare negotiation (J1 step 4, Scrum 29 underneath).
  *
- * The app does not predict the supplier's counter — it holds no supplier-cost
+ * The app does not predict the supplier's counter: it holds no supplier-cost
  * data, and a fabricated counter-proposal playbook was deleted once for
  * pretending otherwise. So their position is an INPUT on this page: you record
  * what was actually said, and the output is the evidence answering it.
  *
- * The claim is stored; the verdict is not. It is recomputed from the live brief
- * every load, because the driver's real movement changes as index data lands
- * and a stored verdict would quietly become a different answer from the one the
- * numbers now support — which a buyer would then carry into a room.
+ * Journeys build: the buyer picks the window the supplier means (audit D-11).
+ * The server measures every cost line over it with the price-change analyzer
+ * and checks each claim against that move, naming the since-base move too.
+ * The window lives in the URL (?from=2025-2); claims keep no window of their
+ * own (that needs a column). Each claim shows the Library's talking points
+ * for the index it names.
  *
- * Print reuses the app-wide window.print() + title-swap from Brief.jsx and the
- * shared .ca-print-page / .ca-no-print classes. No second export path. */
+ * The claim is stored; the verdict is not. It is recomputed from the live brief
+ * every load, because the driver's real movement changes as index data lands.
+ *
+ * Restore round (R-FLOW): the Options row (category strategy, alternative
+ * producers) from the product page's payload; the cost lines over the window
+ * as a chart, then their detail, both shown without a toggle. */
 
 const VERDICT_STYLE = {
   overstated: { color: 'var(--accent2)', bg: 'var(--accent2-dim)' },
@@ -28,47 +39,93 @@ const VERDICT_STYLE = {
   unmapped: { color: 'var(--accent4)', bg: 'var(--accent4-dim)' },
 };
 
-// Every ladder figure at the should-cost's scale, as on the brief (utils/currency).
-const money = (v, cur, unit, scale) => fmtPerUnit(v, cur, unit, { scale });
-
 const slug = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-function Ladder({ ladder }) {
-  const { currency: cur, unit, floor, should_cost: target, current_price: ask } = ladder;
-  // Bars from zero, so their lengths compare like the prices do. Scaled
-  // between the lowest and highest figure, the floor always drew at 2% and
-  // the ask at 100%, whatever the gap.
-  const hi = Math.max(...[floor, target, ask].filter(v => v != null)) || 1;
-  const rows = [
-    // Red only when they ask more than the target.
-    ['Their price', ask, ask != null && ask > target ? 'var(--accent2)' : 'var(--text-secondary)'],
-    ['Your target — should-cost', target, 'var(--accent)'],
-    ['Floor — indexed cost before margin', floor, 'var(--accent4)'],
-  ];
+function ClaimCard({ c, prep, onPatch, onRemove }) {
+  const [showTp, setShowTp] = useState(false);
+  const st = VERDICT_STYLE[c.verdict] || VERDICT_STYLE.unmapped;
+  const d = prep.drivers.find(x => x.label === c.driver_label || (x.index_name && x.index_name === c.driver_label));
+  const tp = d?.talking_points || [];
+  const windowLabel = `${prep.window_from_label}→${prep.window_to_label}`;
+  const sameWindow = prep.window_from_label === prep.base_period_label;
   return (
-    <div>
-      {rows.map(([label, value, color]) => (
-        <div key={label} style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4, gap: 10 }}>
-            <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
-            <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{money(value, cur, unit, target)}</span>
-          </div>
-          <div style={{ background: 'var(--surface2)', height: 6, borderRadius: 3 }}>
-            <div style={{
-              width: value == null ? 0 : `${Math.max(2, (value / hi) * 100)}%`,
-              background: color, height: '100%', borderRadius: 3,
-            }} />
+    <div className="jb-claim" style={{ opacity: c.include_in_script ? 1 : 0.6 }}>
+      <div className="jb-claim-head">
+        <span className="ca-badge" style={{ background: st.bg, color: st.color, fontWeight: 600 }}>{c.verdict_label}</span>
+        <span className="jb-claim-said">&ldquo;{c.said}&rdquo;</span>
+        <span className="ca-no-print" style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+          <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" aria-pressed={c.include_in_script}
+            onClick={() => onPatch(c.claim_id, { include_in_script: !c.include_in_script })}>
+            {c.include_in_script ? 'In script' : 'Left out'}
+          </button>
+          <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" aria-label={`Delete the claim "${c.said}"`}
+            onClick={() => onRemove(c.claim_id)}>×</button>
+        </span>
+      </div>
+      <div className="jb-claim-note">{c.note}</div>
+      {c.verdict === 'unmapped' && (
+        <select className="ca-select ca-no-print" value="" aria-label={`Attach a cost line to "${c.said}"`}
+          onChange={e => e.target.value && onPatch(c.claim_id, { driver_label: e.target.value })}
+          style={{ width: '100%', marginTop: 8 }}>
+          <option value="">Attach a cost line…</option>
+          {prep.drivers.map(dr => (
+            <option key={dr.label} value={dr.label}>{dr.label}{dr.index_name ? ` · ${dr.index_name}` : ''}</option>
+          ))}
+        </select>
+      )}
+      {c.actual_change_pct != null && (
+        <div className="jb-claim-moves">
+          <span className="jb-move">{c.driver_label}{c.weight_pct != null ? ` · ${c.weight_pct}% of the formula` : ''}</span>
+          {c.claimed_change_pct != null && <span className="jb-move">claimed {pct(c.claimed_change_pct)}</span>}
+          <span className="jb-move">{windowLabel}: <span className={`jb-pct ${pctClass(c.actual_change_pct)}`}>{pct(c.actual_change_pct)}</span></span>
+          {!sameWindow && c.since_base_pct != null && (
+            <span className="jb-move">since {prep.base_period_label}: <span className={`jb-pct ${pctClass(c.since_base_pct)}`}>{pct(c.since_base_pct)}</span></span>
+          )}
+          {tp.length > 0 && (
+            <button type="button" className="jb-tp-btn ca-no-print" aria-expanded={showTp} onClick={() => setShowTp(v => !v)}>
+              {tp.length} talking point{tp.length === 1 ? '' : 's'} {showTp ? '▴' : '▾'}
+            </button>
+          )}
+        </div>
+      )}
+      {showTp && (
+        <div style={{ marginTop: 10 }}>
+          <TalkingPoints points={tp} indexName={d?.index_name} href={indexHref(d?.commodity_id, d?.region)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* One cost line over both windows, always shown; its Library talking
+ * points fold out on request, as on the claims above. */
+function DriverRow({ d, prep }) {
+  const [showTp, setShowTp] = useState(false);
+  const tp = d.talking_points || [];
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', padding: '10px 0' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <div>
+          <span className="jb-line-name">{d.label}</span>
+          <span style={{ color: 'var(--muted)', fontSize: 11 }}> · {d.weight_pct}%</span>
+          <div className="jb-line-idx">
+            {d.index_name ? <>follows {d.commodity_id ? <Link to={indexHref(d.commodity_id, d.region)}>{d.index_name}</Link> : d.index_name}</> : 'fixed, no index'}
           </div>
         </div>
-      ))}
-      {ladder.unexplained != null && (
-        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 14 }}>
-          Unexplained portion of their price:{' '}
-          <strong style={{ color: 'var(--accent2)' }}>{money(ladder.unexplained, cur, unit, target)}</strong>
-          {ladder.gap_pct != null && ` (${ladder.gap_pct > 0 ? '+' : ''}${ladder.gap_pct.toFixed(1)}%)`}
-          . The should-cost has already consumed every verified index movement, so nothing they cite can
-          re-explain this.
-        </div>
+        {d.commodity_id && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="jb-move">{prep.window_from_label}→{prep.window_to_label}: <span className={`jb-pct ${pctClass(d.change_pct)}`}>{pct(d.change_pct)}</span></span>
+            <span className="jb-move">since {prep.base_period_label}: <span className={`jb-pct ${pctClass(d.since_base_pct)}`}>{pct(d.since_base_pct)}</span></span>
+            {tp.length > 0 && (
+              <button type="button" className="jb-tp-btn" aria-expanded={showTp} onClick={() => setShowTp(v => !v)}>
+                {tp.length} talking point{tp.length === 1 ? '' : 's'} {showTp ? '▴' : '▾'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {showTp && (
+        <div style={{ marginTop: 8 }}><TalkingPoints points={tp} indexName={d.index_name} href={indexHref(d.commodity_id, d.region)} /></div>
       )}
     </div>
   );
@@ -77,30 +134,46 @@ function Ladder({ ladder }) {
 export default function NegotiationPrepArea() {
   const { costModelId } = useParams();
   const { addToast } = useToast();
+  const [params, setParams] = useSearchParams();
+  const fromParam = params.get('from') || '';
   const [prep, setPrep] = useState(null);
   const [err, setErr] = useState(null);
   const [said, setSaid] = useState('');
   const [driver, setDriver] = useState('');
   const [claimedPct, setClaimedPct] = useState('');
   const [busy, setBusy] = useState(false);
+  const [home, setHome] = useState(null);   // the product page's payload, for the Options row
+
+  // Best effort: without it the Options row is left out.
+  useEffect(() => {
+    setHome(null);
+    api.get(`/api/portfolio/product-home/${costModelId}`).then(({ data }) => setHome(data)).catch(() => {});
+  }, [costModelId]);
 
   const load = useCallback(() => {
     setErr(null);
-    api.get(`/api/negotiation-prep/${costModelId}/prep`)
+    const [fy, fq] = fromParam.split('-').map(Number);
+    const q = fy && fq ? { from_year: fy, from_quarter: fq } : {};
+    api.get(`/api/negotiation-prep/${costModelId}/prep`, { params: q })
       .then(({ data }) => setPrep(data))
       .catch(e => setErr([404, 422].includes(e?.response?.status)
         ? 'This product was not found. It may have been deleted, or the link is wrong.'
-        : formatApiError(e) || 'Could not load the prep.'));
-  }, [costModelId]);
+        : formatApiError(e) || 'Could not load the preparation.'));
+  }, [costModelId, fromParam]);
 
   useEffect(() => { load(); }, [load]);
+
+  const setWindow = (y, q) => setParams(prev => {
+    const n = new URLSearchParams(prev);
+    n.set('from', `${y}-${q}`);
+    return n;
+  }, { replace: true });
 
   const addClaim = async () => {
     if (!said.trim()) return;
     setBusy(true);
     try {
-      // Recorded against the quarter the prep's figures are as of (the window's
-      // last, sent as numbers) — parsing period_label took its first quarter.
+      // Recorded against the quarter the prep's figures are as of.
       await api.post(`/api/negotiation-prep/${costModelId}/claims`, {
         said: said.trim(),
         year: prep.as_of_year ?? new Date().getFullYear(),
@@ -137,7 +210,7 @@ export default function NegotiationPrepArea() {
 
   const print = () => {
     const prev = document.title;
-    document.title = `negotiation-prep-${slug(prep.product_name)}-${slug(prep.supplier_name)}-${prep.period_label}`;
+    document.title = `call-prep-${slug(prep.product_name)}-${slug(prep.supplier_name)}-${prep.as_of_label}`;
     window.print();
     setTimeout(() => { document.title = prev; }, 500);
   };
@@ -145,164 +218,200 @@ export default function NegotiationPrepArea() {
   // A way back, not a dead end.
   if (err) return (
     <div className="ca-page ca-fade-in">
-      <Link to="/negotiate" className="ca-btn ca-btn-ghost ca-btn-sm">← Negotiate</Link>
+      <Link to="/negotiate" className="ca-btn ca-btn-ghost ca-btn-sm" style={{ textDecoration: 'none' }}>← Negotiate</Link>
       <div className="ca-card" style={{ color: 'var(--accent2)', marginTop: 12 }}>{err}</div>
     </div>
   );
   if (!prep) return <div className="ca-page ca-fade-in"><div style={{ padding: 20, color: 'var(--muted)' }}>Loading…</div></div>;
 
+  const L = prep.ladder;
+  const cur = L.currency, unit = L.unit, sc = L.should_cost;
+  const supplier = prep.supplier_name || 'the supplier';
+  // The year of the rise (four quarters before the as-of quarter): the counter's
+  // opening is always measured over it, whatever window is on screen.
+  const yearOfRise = prep.window_options[3];
+  // The counter's helper reads brief-shaped fields; the prep carries the same.
+  // The year of the rise falls back to the brief's own label, so a short
+  // picker never prints "undefined price moved by its costs".
+  const counterB = {
+    counter: prep.counter, currency: cur, unit, current_should_cost: sc, current_floor: L.floor,
+    rise_from_label: yearOfRise?.label || prep.rise_from_label,
+    other_suppliers: prep.other_suppliers,
+  };
+  const quick = [
+    prep.window_options[0] && { ...prep.window_options[0], name: 'Last quarter' },
+    yearOfRise && { ...yearOfRise, name: 'The last year' },
+    prep.window_options.length && { ...prep.window_options[prep.window_options.length - 1], name: `Since ${prep.base_period_label} (formula base)` },
+  ].filter(Boolean);
+  const isOn = (o) => o.year === prep.window_from_year && o.quarter === prep.window_from_quarter;
+  const inScript = prep.claims.filter(c => c.include_in_script).length;
+  const tpTotal = new Map(prep.drivers.filter(d => d.commodity_id && d.talking_points?.length).map(d => [d.commodity_id, d.talking_points.length]));
+  // The chart: each indexed cost line's move over the window on screen.
+  const indexed = prep.drivers.filter(d => d.commodity_id && d.change_pct != null);
+
   return (
-    <div className="ca-page ca-fade-in ca-print-page">
-      <nav className="ca-no-print" style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10, display: 'flex', gap: 6 }}>
-        <Link to="/negotiate" style={{ color: 'var(--muted)' }}>Negotiate</Link>
-        <span>/</span>
-        <Link to={`/negotiate/${costModelId}`} style={{ color: 'var(--muted)' }}>{prep.product_name}</Link>
-        <span>/</span>
-        <span>Prepare</span>
+    <div className="ca-page ca-fade-in ca-print-page jb-page">
+      <nav className="jb-crumb ca-no-print" aria-label="Breadcrumb">
+        <Link to="/negotiate">Negotiate</Link><span aria-hidden>›</span>
+        <Link to={`/portfolio/${costModelId}`}>{prep.product_name}</Link><span aria-hidden>›</span>
+        <Link to={`/negotiate/${costModelId}`}>Negotiation brief</Link><span aria-hidden>›</span>
+        <span>Negotiation preparation</span>
       </nav>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ minWidth: 0 }}>
-          <h1 className="ca-h1">Prepare · {prep.product_name}</h1>
-          <p className="ca-subtitle" style={{ marginBottom: 0 }}>
-            {prep.supplier_name || 'No supplier'} · as of {prep.as_of_label || prep.period_label} — record what they claimed, see what
-            the indices actually did.
-          </p>
+      <header className="jb-head">
+        <div className="jb-head-main">
+          <div className="jb-eyebrow">
+            <span>Negotiation preparation · {supplier}</span>
+            <NegStateChip state={prep.negotiation_state} />
+          </div>
+          <h1 className="jb-title">{prep.product_name}</h1>
+          <div className="jb-sub">Supplier claims checked against index moves; call script.</div>
         </div>
-        <button className="ca-btn ca-btn-ghost ca-no-print" onClick={print}>↓ Export PDF</button>
-      </div>
+        <div className="jb-actions ca-no-print">
+          <button type="button" className="ca-btn ca-btn-ghost" onClick={print}>Print</button>
+        </div>
+      </header>
+      {home && <Options home={home} />}
 
       {prep.data_gaps.length > 0 && (
-        <div className="ca-card" style={{ margin: '18px 0', borderColor: 'var(--accent3)', background: 'var(--warn-bg)' }}>
-          <div className="ca-card-title" style={{ marginBottom: 6 }}>Check before the call</div>
-          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-            {prep.data_gaps.length} cost line{prep.data_gaps.length === 1 ? '' : 's'} have no index data and
-            are riding flat, so the target is conservative. Do not quote them in the room.
-            <ul style={{ margin: '6px 0 0 16px' }}>
-              {prep.data_gaps.slice(0, 5).map((g, i) => <li key={i}>{g}</li>)}
-            </ul>
+        <div className="jb-card" style={{ borderColor: 'var(--accent3)', background: 'var(--warn-bg)' }}>
+          <div className="jb-card-title">Data gaps</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            {prep.data_gaps.length} cost line{prep.data_gaps.length === 1 ? '' : 's'} without index data, riding flat:
+            the target is conservative. Not to be quoted.
+            <ul style={{ margin: '6px 0 0 16px' }}>{prep.data_gaps.slice(0, 5).map((g, i) => <li key={i}>{g}</li>)}</ul>
           </div>
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', margin: '20px 0' }}>
-        <div className="ca-card" style={{ flex: '1 1 300px', minWidth: 280 }}>
-          <div className="ca-card-title" style={{ marginBottom: 14 }}>Your position</div>
-          <Ladder ladder={prep.ladder} />
+      {/* Which window does the supplier mean? */}
+      <section className="jb-card">
+        <h2 className="jb-card-title">Period under discussion</h2>
+        <div className="jb-card-sub">Every claim below is checked over this window.</div>
+        <div className="jb-window ca-no-print">
+          {quick.map(o => (
+            <button key={o.name} type="button" className="jb-wchip" aria-pressed={isOn(o)} onClick={() => setWindow(o.year, o.quarter)}>
+              {o.name} · {o.label}→{prep.window_to_label}
+            </button>
+          ))}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)' }}>
+            or from
+            <select className="ca-select" aria-label="Start of the window" style={{ width: 'auto' }}
+              value={prep.window_from_year ? `${prep.window_from_year}-${prep.window_from_quarter}` : ''}
+              onChange={e => { const [y, q] = e.target.value.split('-').map(Number); if (y) setWindow(y, q); }}>
+              {prep.window_options.map(o => <option key={o.label} value={`${o.year}-${o.quarter}`}>{o.label}</option>)}
+            </select>
+            to {prep.window_to_label}
+          </label>
         </div>
+        <div className="jb-lede" style={{ fontSize: 12.5 }}>
+          From {prep.window_from_label} to {prep.window_to_label}:{' '}
+          {prep.price_change_pct != null
+            ? <>{supplier}&apos;s price <strong>{pct(prep.price_change_pct)}</strong></>
+            : <>no {supplier} price recorded for {prep.window_from_label}</>}
+          {prep.should_cost_change_pct != null && <>; should-cost <strong>{pct(prep.should_cost_change_pct)}</strong></>}.
+        </div>
+      </section>
 
-        <div className="ca-card" style={{ flex: '1 1 380px', minWidth: 300 }}>
-          <div className="ca-card-title" style={{ marginBottom: 8 }}>What did they claim?</div>
-          <p className="ca-no-print" style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10 }}>
-            Type what the supplier actually told you. Attach it to one of this product&apos;s own cost lines and
-            it gets checked against what that index really did.
-          </p>
+      <div className="jb-grid2" style={{ alignItems: 'start' }}>
+        <section className="jb-card">
+          <h2 className="jb-card-title">Position</h2>
+          <div className="jb-card-sub">Same figures as the negotiation brief.</div>
+          {L.current_price != null && L.current_price > sc ? (
+            <>
+              <PriceLadder floor={L.floor} target={sc} ask={L.current_price} counter={prep.counter} cur={cur} unit={unit} />
+              <div style={{ marginTop: 14 }}><CounterSteps b={counterB} compact /></div>
+              {L.unexplained != null && (
+                <div className="jb-note">
+                  Gap today: <strong style={{ color: 'var(--accent2)' }}>{perUnit(L.unexplained, cur, unit, sc)}</strong>
+                  {L.gap_pct != null && ` (${pct(L.gap_pct)})`} above should-cost, not explained by any cost line: the should-cost already carries every index move.
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="jb-lev-t">
+              {L.current_price == null
+                ? `No ${supplier} price recorded yet.`
+                : `Last price paid ${perUnit(L.current_price, cur, unit, sc)}: at or below should-cost (${perUnit(sc, cur, unit, sc)}).`}
+            </div>
+          )}
+        </section>
+
+        <section className="jb-card">
+          <h2 className="jb-card-title">Supplier claims</h2>
+          <div className="jb-card-sub ca-no-print">
+            Each claim is checked against its cost line&apos;s index over {prep.window_from_label}→{prep.window_to_label}.
+          </div>
           <div className="ca-no-print">
-            <input
-              className="ca-input"
-              placeholder='e.g. "Acrylate feedstock is up 30% on the year"'
-              value={said}
-              aria-label="What the supplier said"
-              onChange={e => setSaid(e.target.value)}
-              style={{ width: '100%', marginBottom: 8 }}
-            />
-            <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-              <select className="ca-select" value={driver} aria-label="Cost line"
-                      onChange={e => setDriver(e.target.value)} style={{ flex: '2 1 180px' }}>
-                <option value="">Which cost line? (optional)</option>
-                {/* The cost line's own label is the value: two lines priced off one
-                    index shared the index name, and the select (and the claim)
-                    landed on the first of them, with its recipe weight. */}
+            <input className="ca-input" placeholder='e.g. "Energy costs are up"' value={said}
+              aria-label="What the supplier said" onChange={e => setSaid(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') addClaim(); }}
+              style={{ width: '100%', marginBottom: 8 }} />
+            <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+              <select className="ca-select" value={driver} aria-label="Cost line" onChange={e => setDriver(e.target.value)} style={{ flex: '2 1 200px' }}>
+                <option value="">Cost line (optional)</option>
                 {prep.drivers.map(d => (
                   <option key={d.label} value={d.label}>
-                    {d.label}{d.index_name ? ` · ${d.index_name}` : ''} ({d.change_pct > 0 ? '+' : ''}{d.change_pct.toFixed(1)}%)
+                    {d.label}{d.index_name ? ` · ${d.index_name}` : ''} ({pct(d.change_pct)})
                   </option>
                 ))}
               </select>
-              <input className="ca-input" type="number" placeholder="they said %"
-                     aria-label="Percentage the supplier claimed"
-                     value={claimedPct} onChange={e => setClaimedPct(e.target.value)}
-                     style={{ flex: '1 1 110px' }} />
-              <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={addClaim}
-                      disabled={busy || !said.trim()}>
-                Check
-              </button>
+              <input className="ca-input" type="number" placeholder="claimed %" aria-label="Percentage the supplier claimed"
+                value={claimedPct} onChange={e => setClaimedPct(e.target.value)} style={{ flex: '1 1 100px' }} />
+              <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={addClaim} disabled={busy || !said.trim()}>Check</button>
             </div>
           </div>
-
           {prep.claims.length === 0 ? (
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-              Nothing logged yet. Their argument goes here; the rebuttal comes from your own recipe.
+            <div className="jb-lev-t" style={{ color: 'var(--muted)' }}>
+              No claim logged. A claim without a number is read as &ldquo;it went up&rdquo;.
             </div>
-          ) : prep.claims.map(c => {
-            const st = VERDICT_STYLE[c.verdict] || VERDICT_STYLE.unmapped;
-            return (
-              <div key={c.claim_id} className="ca-card"
-                   style={{ padding: 12, marginBottom: 8, background: 'var(--bg)',
-                            opacity: c.include_in_script ? 1 : 0.55 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-                  <span className="ca-badge" style={{ background: st.bg, color: st.color, fontWeight: 600 }}>
-                    {c.verdict_label}
-                  </span>
-                  <span style={{ fontSize: 12, fontWeight: 600 }}>&ldquo;{c.said}&rdquo;</span>
-                  <span className="ca-no-print" style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                    <button className="ca-btn ca-btn-ghost ca-btn-sm"
-                            aria-pressed={c.include_in_script}
-                            onClick={() => patch(c.claim_id, { include_in_script: !c.include_in_script })}>
-                      {c.include_in_script ? 'In script' : 'Excluded'}
-                    </button>
-                    <button className="ca-btn ca-btn-ghost ca-btn-sm" aria-label="Delete claim"
-                            onClick={() => remove(c.claim_id)}>×</button>
-                  </span>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{c.note}</div>
-                {c.verdict === 'unmapped' && (
-                  <select
-                    className="ca-select ca-no-print"
-                    value=""
-                    aria-label={`Attach a cost line to "${c.said}"`}
-                    onChange={e => e.target.value && patch(c.claim_id, { driver_label: e.target.value })}
-                    style={{ width: '100%', marginTop: 8 }}
-                  >
-                    <option value="">Attach a cost line…</option>
-                    {prep.drivers.map(d => (
-                      <option key={d.label} value={d.label}>
-                        {d.label}{d.index_name ? ` · ${d.index_name}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {c.actual_change_pct != null && (
-                  <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 6 }}>
-                    {c.driver_label}
-                    {c.weight_pct != null && ` · ${c.weight_pct}% of the recipe`}
-                    {' · actual '}
-                    <span style={{ color: c.actual_change_pct >= 0 ? 'var(--accent2)' : 'var(--accent)' }}>
-                      {c.actual_change_pct > 0 ? '+' : ''}{c.actual_change_pct.toFixed(1)}%
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+          ) : prep.claims.map(c => <ClaimCard key={c.claim_id} c={c} prep={prep} onPatch={patch} onRemove={remove} />)}
+        </section>
       </div>
 
-      <div className="ca-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-          <div className="ca-card-title" style={{ marginBottom: 0 }}>Call script</div>
-          <span className="ca-tag">
-            {prep.claims.filter(c => c.include_in_script).length} of {prep.claims.length} claims included
-          </span>
+      {/* Every line, both windows, so the buyer can pre-empt a claim: the
+          window's moves as a chart, then each line with its talking points. */}
+      <section className="jb-card ca-no-print">
+        <div>
+          <h2 className="jb-card-title">Cost lines over this period</h2>
+          <div className="jb-card-sub">
+            Index change {prep.window_from_label}→{prep.window_to_label} and since {prep.base_period_label}
+            {tpTotal.size > 0 && <>; Library talking points: {[...tpTotal.values()].reduce((a, b) => a + b, 0)}, on {tpTotal.size} indexes</>}.
+          </div>
         </div>
-        <ol style={{ margin: 0, paddingLeft: 20, fontSize: 12, lineHeight: 1.9, color: 'var(--text-secondary)' }}>
-          {prep.script.map((line, i) => <li key={i} style={{ marginBottom: 6 }}>{line}</li>)}
-        </ol>
-        <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 14 }}>
-          Every figure here comes from the same engine as the brief, not from a language model. Template first,
-          numbers from the engine — an LLM may smooth the prose, never supply a number.
+        {indexed.length > 0 && (
+          <div style={{ margin: '12px 0 4px' }}>
+            {/* Bar length is the size of the move; red rose, green fell. */}
+            <HBars
+              items={indexed.map(d => ({
+                key: d.label, label: d.label, sub: d.index_name, value: Math.abs(d.change_pct),
+                color: d.change_pct > 0 ? 'var(--accent2)' : 'var(--accent)', display: pct(d.change_pct),
+              }))}
+              labelWidth={narrowScreen() ? 120 : 200}
+              ariaLabel={`Index change by cost line, ${prep.window_from_label} to ${prep.window_to_label}`}
+            />
+          </div>
+        )}
+        <div style={{ marginTop: 14 }}>
+          {prep.drivers.map(d => <DriverRow key={d.label} d={d} prep={prep} />)}
         </div>
-      </div>
+      </section>
+
+      <section className="jb-card">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+          <h2 className="jb-card-title" style={{ margin: 0 }}>Call script</h2>
+          <span className="ca-tag">{inScript} of {prep.claims.length} claims included</span>
+        </div>
+        <ol className="jb-script">{prep.script.map((line, i) => <li key={i}>{line}</li>)}</ol>
+        <div className="jb-note">
+          Written by rules from the engine&apos;s numbers, not by a language model. Every figure matches the negotiation brief.
+        </div>
+      </section>
+
+      <NextStep
+        title="Record the outcome"
+        sub="Agreed price and its first quarter: the new starting point for this line."
+        to={`/portfolio/${costModelId}#outcome`} label="Record the outcome" />
     </div>
   );
 }

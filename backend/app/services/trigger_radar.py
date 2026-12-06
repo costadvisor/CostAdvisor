@@ -236,36 +236,101 @@ def team_coverage(db: Session, team_id: uuid.UUID) -> list[ModelCoverage]:
 
 # ── The index-move feed, grouped at the series grain ─────────────────────────
 
-def _latest_two_levels(db: Session, commodity_id: int):
-    """The two most recent quarters' level for a series, newest first — the
-    shipped alert rule's shape.
+# ── The one "index moved" rule (consolidation C5) ────────────────────────────
+#
+# An index moved when its latest quarter with a published value differs from
+# the quarter before it that has one, by at least the team's threshold, in
+# percent, either way. A quarter's value is the index's own published figure:
+# the quarterly store's value for the region asked (its GLOBAL figure when it
+# has none for that region, all regions averaged when no region is asked), or,
+# for an index kept monthly, the mean of that quarter's actual months. Never a
+# forecast, never a value carried forward, never a team's own override.
+#
+# Every reader of "did this index move" calls `index_move`: the radar (below),
+# the index-move alert (`alerts._index_move_trigger`), the "what moved" block
+# and the Alerts "right now" list (`journey_home_price`), the market home's
+# index moves (`journey_home_market`) and the index page (`routers.indexes`).
+# The callers that put money on a move keep their own money arithmetic, taken
+# at the two quarters this rule names.
 
-    Quarterly `index_values` when the series has them; otherwise the quarter
-    means of its monthly actuals (Jira 208). The drop's series are monthly-only,
-    so reading the quarterly store alone meant no move on any catalogue series
-    could ever open a window.
-    """
+@dataclass
+class IndexMove:
+    commodity_id: int
+    commodity_key: str          # the series key, or its name for a keyless row
+    region: str | None          # the region asked; None = the index as a whole
+    store: str                  # "quarterly" | "monthly": where the values came from
+    from_year: int
+    from_quarter: int
+    to_year: int
+    to_quarter: int
+    from_value: float
+    to_value: float
+    move_pct: float             # unrounded; round for display only
+
+    @property
+    def direction(self) -> str:
+        return "up" if self.move_pct > 0 else "down"
+
+    def crosses(self, threshold_pct: float) -> bool:
+        return move_crosses(self.move_pct, threshold_pct)
+
+
+def move_crosses(move_pct: float | None, threshold_pct: float) -> bool:
+    """The one threshold test: the size of the move reaches the line, in
+    either direction. On the unrounded move, so 9.96% never counts as 10%."""
+    return move_pct is not None and abs(move_pct) >= float(threshold_pct)
+
+
+def quarter_levels(db: Session, commodity_id: int, region: str | None = None
+                   ) -> tuple[list[tuple[int, int, float]], str | None]:
+    """Every quarter with a published value for this index, newest first, and
+    the store it came from ("quarterly" or "monthly"; None when it has none).
+    The value definition is the rule's (see above)."""
     rows = (
-        db.query(IndexValue.year, IndexValue.quarter, func.avg(IndexValue.value))
+        db.query(IndexValue.region, IndexValue.year, IndexValue.quarter, IndexValue.value)
         .filter(IndexValue.commodity_id == commodity_id)
-        .group_by(IndexValue.year, IndexValue.quarter)
-        .order_by(IndexValue.year.desc(), IndexValue.quarter.desc())
-        .limit(2)
         .all()
     )
-    if not rows:
-        # `//`, not `/`: SQLAlchemy 2 makes `/` true division (month 7 -> 3.0).
-        quarter = (IndexMonthlyValue.month - 1) // 3 + 1
-        rows = (
-            db.query(IndexMonthlyValue.year, quarter, func.avg(IndexMonthlyValue.value))
-            .filter(IndexMonthlyValue.commodity_id == commodity_id,
-                    IndexMonthlyValue.kind == "actual")
-            .group_by(IndexMonthlyValue.year, quarter)
-            .order_by(IndexMonthlyValue.year.desc(), quarter.desc())
-            .limit(2)
-            .all()
-        )
-    return [(int(y), int(q), float(v)) for y, q, v in rows]
+    if rows:
+        use = [r for r in rows if r.region == region] if region else []
+        if not use and region and region != "GLOBAL":
+            use = [r for r in rows if r.region == "GLOBAL"]
+        use = use or rows
+        sums: dict[tuple[int, int], list[float]] = {}
+        for r in use:
+            sums.setdefault((int(r.year), int(r.quarter)), []).append(float(r.value))
+        levels = [(y, q, sum(v) / len(v)) for (y, q), v in sums.items()]
+        return sorted(levels, reverse=True), "quarterly"
+    # `//`, not `/`: SQLAlchemy 2 makes `/` true division (month 7 -> 3.0).
+    quarter = (IndexMonthlyValue.month - 1) // 3 + 1
+    monthly = (
+        db.query(IndexMonthlyValue.year, quarter, func.avg(IndexMonthlyValue.value))
+        .filter(IndexMonthlyValue.commodity_id == commodity_id,
+                IndexMonthlyValue.kind == "actual")
+        .group_by(IndexMonthlyValue.year, quarter)
+        .order_by(IndexMonthlyValue.year.desc(), quarter.desc())
+        .all()
+    )
+    if not monthly:
+        return [], None
+    return [(int(y), int(q), float(v)) for y, q, v in monthly], "monthly"
+
+
+def index_move(db: Session, commodity_id: int, region: str | None = None) -> IndexMove | None:
+    """The move on one index between its two latest quarters with a value, or
+    None when it has fewer than two (or the earlier one is zero). Returns the
+    move whatever its size: `IndexMove.crosses(threshold)` says whether it counts."""
+    levels, store = quarter_levels(db, commodity_id, region)
+    if len(levels) < 2 or not levels[1][2]:
+        return None
+    (y, q, cur), (py, pq, prev) = levels[0], levels[1]
+    ci = db.query(CommodityIndex).filter(CommodityIndex.id == commodity_id).first()
+    key = (ci.commodity_key or ci.name) if ci else f"series {commodity_id}"
+    return IndexMove(
+        commodity_id=commodity_id, commodity_key=key, region=region, store=store,
+        from_year=py, from_quarter=pq, to_year=y, to_quarter=q,
+        from_value=prev, to_value=cur, move_pct=(cur - prev) / prev * 100,
+    )
 
 
 @dataclass
@@ -282,21 +347,16 @@ class SeriesMove:
 
 
 def series_move(db: Session, commodity_id: int, threshold: Threshold) -> SeriesMove | None:
-    """A move on one series, or None. Returns None on missing history too — the
-    *coverage* read is what reports a blind spot, so this stays a pure test of
-    "did it move", never a claim that it did not."""
-    levels = _latest_two_levels(db, commodity_id)
-    if len(levels) < 2 or not levels[1][2]:
-        return None
-    (y, q, cur), (_, _, prev) = levels[0], levels[1]
-    move = (cur - prev) / prev * 100
+    """A move on one series past the threshold, or None. Returns None on missing
+    history too — the *coverage* read is what reports a blind spot, so this
+    stays a pure test of "did it move", never a claim that it did not."""
+    move = index_move(db, commodity_id)
     # A currency threshold cannot be applied to an index level (base 100), so
     # the percent side is used and the window records which unit was asked for.
-    if abs(move) < threshold.value:
+    if move is None or not move.crosses(threshold.value):
         return None
-    ci = db.query(CommodityIndex).filter(CommodityIndex.id == commodity_id).first()
-    key = (ci.commodity_key or ci.name) if ci else f"series {commodity_id}"
-    return SeriesMove(commodity_id, key, round(move, 2), y, q)
+    return SeriesMove(commodity_id, move.commodity_key, round(move.move_pct, 2),
+                      move.to_year, move.to_quarter)
 
 
 # ── Window upsert ────────────────────────────────────────────────────────────

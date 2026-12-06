@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
+import { PIE_VARS, StackedMeter } from '../components/charts';
 
 // Cost-structure templates: a named % breakdown ("Raw Materials 68%,
 // Energy 4%...") a team can reuse when sketching a should-cost before a
@@ -45,25 +46,26 @@ function NewScenarioForm({ teamId, onCreated, onCancel }) {
 
   return (
     <div className="ca-card" style={{ marginBottom: 16 }}>
-      <div className="ca-card-title" style={{ marginBottom: 8 }}>New cost-structure scenario</div>
+      <div className="ca-card-title" style={{ marginBottom: 8 }}>New scenario</div>
       {err && <div style={{ fontSize: 12, color: 'var(--accent2)', marginBottom: 8 }}>{err}</div>}
-      <input className="ca-input" placeholder="Name (e.g. Specialty Chemical — typical mix)" value={name}
+      <input className="ca-input" placeholder="Name (e.g. Specialty chemical, typical mix)" value={name} aria-label="Name"
              onChange={e => setName(e.target.value)} style={{ width: '100%', marginBottom: 8 }} />
-      <input className="ca-input" placeholder="Description (optional)" value={description}
+      <input className="ca-input" placeholder="Description (optional)" value={description} aria-label="Description"
              onChange={e => setDescription(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
       {rows.map((r, i) => (
         <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-          <input className="ca-input" placeholder="Category" value={r.label}
+          <input className="ca-input" placeholder="Cost category" value={r.label} aria-label={`Cost category ${i + 1}`}
                  onChange={e => updateRow(i, 'label', e.target.value)} style={{ flex: 1 }} />
-          <input className="ca-input" type="number" placeholder="%" value={r.pct}
+          <input className="ca-input" type="number" placeholder="%" value={r.pct} aria-label={`Share ${i + 1} (%)`}
                  onChange={e => updateRow(i, 'pct', e.target.value)} style={{ width: 80 }} />
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => removeRow(i)} disabled={rows.length === 1}>×</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => removeRow(i)} disabled={rows.length === 1}
+                  aria-label={`Remove cost category ${i + 1}`}>×</button>
         </div>
       ))}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4, marginBottom: 10 }}>
-        <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={addRow}>+ Category</button>
+        <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={addRow}>+ Cost category</button>
         <span style={{ fontSize: 11, color: Math.round(total) === 100 ? 'var(--muted)' : 'var(--accent2)' }}>
-          Total: {total.toFixed(1)}%{Math.round(total) !== 100 && ' (should be 100%)'}
+          Total: {total.toFixed(1)}%{Math.round(total) !== 100 && ' (100% expected)'}
         </span>
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
@@ -109,8 +111,7 @@ export default function Scenarios() {
         <div style={{ flex: '1 1 320px', minWidth: 0 }}>
           <div className="ca-h1">Scenarios</div>
           <p className="ca-subtitle">
-            Reusable cost-structure templates — a named % breakdown you can start a should-cost
-            sketch from before a product has a full formula.
+            Cost structures by share, to start a should-cost before a product has a formula.
           </p>
         </div>
         {scenarios?.length > 0 && !showForm && (
@@ -135,11 +136,10 @@ export default function Scenarios() {
         <div className="ca-card" style={{ textAlign: 'center', padding: '32px 20px' }}>
           <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>No scenarios yet</div>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14 }}>
-            Build a reusable cost-structure template — e.g. "Specialty Chemical: 68% raw materials,
-            4% energy, 12% labor, 16% margin" — to sketch a should-cost before a real formula exists.
+            Example: specialty chemical, 68% raw materials, 4% energy, 12% labour, 16% margin.
           </div>
           <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => setShowForm(true)}>
-            + Add your first scenario
+            + New scenario
           </button>
         </div>
       ) : (
@@ -155,9 +155,17 @@ export default function Scenarios() {
                 )}
               </div>
               {s.description && <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>{s.description}</div>}
+              {/* The split as a bar first; the badges are its legend. */}
+              <div style={{ marginBottom: 8 }} role="img"
+                   aria-label={Object.entries(s.breakdown).map(([label, pct]) => `${label} ${(pct * 100).toFixed(0)}%`).join(', ')}>
+                <StackedMeter height={12} segments={Object.entries(s.breakdown).map(([label, pct]) => ({
+                  key: label, label: `${label} ${(pct * 100).toFixed(0)}%`, pct: pct * 100,
+                }))} />
+              </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {Object.entries(s.breakdown).map(([label, pct]) => (
+                {Object.entries(s.breakdown).map(([label, pct], i) => (
                   <span key={label} className="ca-badge" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                    <span aria-hidden style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, marginRight: 6, background: PIE_VARS[i % PIE_VARS.length] }} />
                     {label} {(pct * 100).toFixed(0)}%
                   </span>
                 ))}

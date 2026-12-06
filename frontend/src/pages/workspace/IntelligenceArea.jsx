@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
 import { useAuth } from '../../AuthContext';
 import { RegionChips, normalizeRegion } from '../../components/intel';
@@ -73,7 +73,7 @@ function ComboTile({ result, name, family, onOpen }) {
       onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 14 }}>{name}</div>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14 }}>{name}</div>
           <div style={{ fontSize: 11, color: 'var(--muted)' }}>
             {family}
             {r?.coverage_region && r.coverage_region !== r.region_requested && (
@@ -138,7 +138,19 @@ function ComboTile({ result, name, family, onOpen }) {
   );
 }
 
+/* The recipe × region grid is a staff tool now (consolidation C3, C7): its
+ * analysis (cycle, seasonality, volatility, trust) is on each chemical's
+ * Library page, which is where a buyer reads it. It keeps its address; staff
+ * reach it from the Staff area. Staff = super admin, as the tool registry
+ * says (journeys/tools.js `needs: ['staff']`). A buyer who opens it is sent
+ * to the Library. */
 export default function IntelligenceArea() {
+  const { user } = useAuth();
+  if (!user?.is_super_admin) return <Navigate to="/intelligence/products" replace />;
+  return <ComboGrid />;
+}
+
+function ComboGrid() {
   const navigate = useNavigate();
   const { activeTeamId } = useAuth();
 
@@ -290,10 +302,11 @@ export default function IntelligenceArea() {
 
   return (
     <div className="ca-page ca-fade-in">
-      <div className="ca-h1">Intelligence</div>
+      <div className="ca-h1">Formula × region grid <span className="ca-badge" style={{ verticalAlign: 'middle' }}>Staff</span></div>
       <p className="ca-subtitle">
-        The catalogue at formula × region grain — index history, drivers, cycle position,
-        seasonality and volatility for each priced combo.
+        The catalogue at formula × region grain: index history, drivers, cycle position,
+        seasonality and volatility for each priced combo. Buyers see the same analysis on each
+        product&rsquo;s Library page.
       </p>
 
       {loading ? (
@@ -305,7 +318,7 @@ export default function IntelligenceArea() {
           <div style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
             No priced combos yet — a formula needs at least one region with pricing.
           </div>
-          <button className="ca-btn ca-btn-primary" onClick={() => navigate('/formulas')}>
+          <button className="ca-btn ca-btn-primary" onClick={() => navigate('/staff/recipes')}>
             Open the formula catalogue
           </button>
         </div>
@@ -322,11 +335,6 @@ export default function IntelligenceArea() {
                 active={regionFilter === 'all' ? [] : regionFilter}
                 onSelect={r => setRegionFilter(r === regionFilter ? 'all' : r)} />
             </div>
-            <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ marginLeft: 'auto' }}
-              onClick={() => navigate('/portfolio')}
-              title="Your own products reach the same numbers through their cost model">
-              My products →
-            </button>
           </div>
 
           <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10 }}>
@@ -354,7 +362,7 @@ export default function IntelligenceArea() {
             }}>
               Combos without a base-price anchor can show an index level but not a
               should-cost. Anchors are set on{' '}
-              <button onClick={() => navigate('/formulas')}
+              <button onClick={() => navigate('/staff/recipes')}
                 style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer',
                          color: 'var(--accent4)', textDecoration: 'underline', font: 'inherit' }}>
                 Formulas → Import Prices</button>.
@@ -364,7 +372,7 @@ export default function IntelligenceArea() {
           {groups.map(([label, items]) => (
             <div key={label} style={{ marginBottom: 22 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 13, color: 'var(--text-secondary)' }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 13, color: 'var(--text-secondary)' }}>
                   {label}
                 </div>
                 <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />

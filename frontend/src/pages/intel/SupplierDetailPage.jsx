@@ -6,6 +6,7 @@ import {
 } from '../../components/intel';
 import SupplierOverviewTab, { Profile, UnlistedCodes, DossierRoles } from './suppliers/SupplierOverviewTab';
 import SupplierProductsTab from './suppliers/SupplierProductsTab';
+import YouBuyFromThem from './suppliers/YouBuyFromThem';
 import { SUPPLIERS_URL, PRODUCT_COUNT_HINT, useFamilyColors } from './suppliers/supplierUtils';
 import '../../styles/intel-suppliers.css';
 
@@ -49,15 +50,15 @@ export default function SupplierDetailPage() {
   // Reached from the directory or another supplier page, "Back" is history
   // (the list keeps its filters); opened directly, it goes to the directory.
   const backTo = location.state?.fromList ? undefined : '/intelligence/suppliers';
-  const crumbs = [{ label: 'Suppliers', to: '/intelligence/suppliers' }];
+  const crumbs = [{ label: 'Producers', to: '/intelligence/suppliers' }];
 
   if (!validId || status === 404) {
     return (
       <>
-        <DetailHeader backTo={backTo} crumbs={crumbs} title="Supplier not found" />
+        <DetailHeader backTo={backTo} crumbs={crumbs} title="Producer not found" />
         <div className="ix-detail-body">
-          <EmptyState title="Supplier not found"
-            body="The link may be out of date. Search the directory for the supplier by name." />
+          <EmptyState title="Producer not found"
+            body="The link may be out of date. Search the producer list by name." />
         </div>
       </>
     );
@@ -66,7 +67,7 @@ export default function SupplierDetailPage() {
   if (error && !s) {
     return (
       <>
-        <DetailHeader backTo={backTo} crumbs={crumbs} title="Supplier" />
+        <DetailHeader backTo={backTo} crumbs={crumbs} title="Producer" />
         <div className="ix-detail-body"><ErrorState error={error} onRetry={reload} /></div>
       </>
     );
@@ -115,9 +116,10 @@ export default function SupplierDetailPage() {
         title={s.name}
         subtitle={s.hq ? `HQ ${s.hq}` : undefined}
         meta={meta}
-        tabs={plain ? undefined : <Tabs tabs={tabs} value={tab} onChange={setTab} idBase="supplier" ariaLabel="Supplier sections" />}
+        tabs={plain ? undefined : <Tabs tabs={tabs} value={tab} onChange={setTab} idBase="supplier" ariaLabel="Producer sections" />}
       />
       <div className="ix-detail-body ca-fade-in">
+        {!bucket && <YouBuyFromThem producerId={s.id} producerName={s.name} />}
         {plain ? (
           <div className="ix-stack">
             {bucket ? (

@@ -1,13 +1,62 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
+import { HBars } from '../components/charts';
+import '../styles/j-home-price.css';
+import './Alerts.css';
 
 /* Scrum 24 — Alerts. Subscribe to index moves, new gaps, or buy-window flips
  * (per product / per index / portfolio-wide), delivered by email or the team's
  * Slack webhook. Shows alert history and lets an owner/admin run evaluation on
- * demand (the nightly Celery task does the same). */
+ * demand (the nightly Celery task does the same).
+ *
+ * Journeys build (Nov 2026): alerts are often not delivered (no mail on a local
+ * or new server), so this page is where they are read. It opens on "Right now"
+ * (what the team's line catches today, read-only: GET /api/alerts/now), then the
+ * history; every row ends on a next step (product home, brief, index page or
+ * radar). Settings follow. */
+
+// What an alert is about, in a buyer's words, with the chip tone.
+const KIND = {
+  gap: { label: 'Price gap', tone: 'red' },
+  index_move: { label: 'Index move', tone: 'amber' },
+  buy_window: { label: 'Buy window', tone: 'blue' },
+  negotiation_window: { label: 'Radar window', tone: 'blue' },
+};
+
+/* The server names each next step by the page it opens (services/alerts.py). */
+function NextStep({ step }) {
+  if (!step) return <span style={{ color: 'var(--muted)', fontSize: 11 }}>—</span>;
+  return (
+    <span className="jal-next">
+      <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={step.to}>{step.label}</Link>
+      {step.also && <Link className="jhp-inline-link" to={step.also.to}>{step.also.label}</Link>}
+    </span>
+  );
+}
+
+/* How far each current alert sits from zero: the gap to should-cost for a
+ * price gap, the quarter's move for an index. Only items that carry one. */
+function nowBars(items) {
+  return items.map((a, i) => {
+    const d = a.detail || {};
+    const pct = a.trigger_type === 'gap' ? d.gap_pct : a.trigger_type === 'index_move' ? d.move_pct : null;
+    if (pct == null || !Number.isFinite(Number(pct))) return null;
+    const k = KIND[a.trigger_type];
+    return {
+      key: `${a.trigger_type}-${i}`,
+      label: d.product || d.commodity || k?.label,
+      sub: k?.label,
+      value: Math.abs(Number(pct)),
+      display: `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(Number(pct)).toFixed(1)}%`,
+      // A gap above should-cost is red, below it green; an index move amber, as its chip.
+      color: a.trigger_type === 'gap' ? (Number(pct) > 0 ? 'var(--accent2)' : 'var(--accent)') : 'var(--accent3)',
+    };
+  }).filter(Boolean).sort((x, y) => y.value - x.value);
+}
 
 const TRIGGERS = {
   gap: { label: 'New gap vs should-cost', scope: 'product' },
@@ -45,6 +94,7 @@ export default function Alerts() {
 
   const [subs, setSubs] = useState([]);
   const [history, setHistory] = useState([]);
+  const [now, setNow] = useState(null);       // { threshold, items } — read-only, never written
   const [costModels, setCostModels] = useState([]);
   const [commodities, setCommodities] = useState([]);
   const [slack, setSlack] = useState({ configured: false, slack_webhook_url: null });
@@ -85,9 +135,11 @@ export default function Alerts() {
       api.get('/api/suppliers', { params: p }).catch(() => ({ data: [] })),
       api.get('/api/contracts', { params: p }).catch(() => ({ data: [] })),
       api.get('/api/alerts/mail-status', { params: p }).catch(() => ({ data: { configured: null } })),
+      api.get('/api/alerts/now', { params: p }).catch(() => ({ data: null })),
     ])
-      .then(([s, h, cm, idx, sw, th, sup, con, mail]) => {
+      .then(([s, h, cm, idx, sw, th, sup, con, mail, nw]) => {
         setMailConfigured(mail.data?.configured ?? null);
+        setNow(nw.data);
         setSubs(s.data); setHistory(h.data); setCostModels(cm.data);
         setCommodities(idx.data); setSlack(sw.data); setSlackUrl(sw.data.slack_webhook_url || '');
         setTeamThreshold(th.data); setThresholdDraft(String(th.data.default_threshold_pct));
@@ -161,10 +213,86 @@ export default function Alerts() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <div className="ca-h1">Alerts</div>
-          <p className="ca-subtitle" style={{ marginBottom: 0 }}>Get notified on index moves, new gaps, buy-window flips, and negotiation windows opening — by email or Slack.</p>
         </div>
-        <button className="ca-btn ca-btn-ghost" onClick={runNow} disabled={running}>{running ? 'Evaluating…' : '⟳ Run now'}</button>
+        <button className="ca-btn ca-btn-ghost" onClick={runNow} disabled={running}
+          title="Checks every subscription now and records what fires in the history">
+          {running ? 'Checking…' : '⟳ Check subscriptions now'}
+        </button>
       </div>
+
+      {/* Right now: what the team's line catches today. Read-only: nothing is
+          sent and nothing is saved, so it is useful before anyone subscribes. */}
+      {now && (
+        <div className="ca-card jal-now" style={{ marginTop: 14 }}>
+          <div className="jal-head">
+            <div className="ca-card-title" style={{ marginBottom: 0 }}>Current alerts</div>
+            <span className="jal-note">
+              Team threshold {now.threshold?.unit === 'pct' ? `${now.threshold.value}%` : now.threshold?.value} · every product and index · not saved
+            </span>
+          </div>
+          {now.items.length === 0 ? (
+            <div className="jhp-empty">Nothing beyond the {now.threshold?.value}% threshold today.</div>
+          ) : (
+            <>
+            {nowBars(now.items).length > 0 && (
+              <div className="jal-chart">
+                <HBars items={nowBars(now.items)} labelWidth={220} ariaLabel="Gap or move against the threshold" />
+              </div>
+            )}
+            <ul className="jal-list">
+              {now.items.map((a, i) => {
+                const k = KIND[a.trigger_type] || { label: a.trigger_type, tone: 'blue' };
+                return (
+                  <li key={`${a.trigger_type}-${i}`} className="jal-row">
+                    <span className={`jhp-chip ${k.tone}`}>{k.label}</span>
+                    <span className="jal-msg">{a.message}</span>
+                    <NextStep step={a.next_step} />
+                  </li>
+                );
+              })}
+            </ul>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* History: every alert that fired, whatever its channel, with where it
+          went and the next step. */}
+      <div className="ca-card" style={{ marginTop: 14 }}>
+        <div className="jal-head">
+          <div className="ca-card-title" style={{ marginBottom: 0 }}>Alert history</div>
+          <span className="jal-note">Every channel</span>
+        </div>
+        {history.length === 0 ? (
+          <div className="jhp-empty">No alert has fired yet.</div>
+        ) : (
+          <div className="ca-scroll-x">
+            <table className="ca-table" style={{ width: '100%' }}>
+              <thead><tr><th className="center">When</th><th>Alert</th><th>Delivery</th><th>Next step</th></tr></thead>
+              <tbody>
+                {history.map(e => {
+                  const k = KIND[e.trigger_type] || { label: e.trigger_type, tone: 'blue' };
+                  return (
+                    <tr key={e.id}>
+                      <td className="center" style={{ color: 'var(--muted)', fontSize: 11, whiteSpace: 'nowrap' }}>{fmtTime(e.triggered_at)}</td>
+                      <td>
+                        <span className={`jhp-chip ${k.tone}`} style={{ marginRight: 8 }}>{k.label}</span>
+                        {e.message}
+                      </td>
+                      <td style={{ fontSize: 11, color: e.delivered ? 'var(--accent)' : 'var(--muted)' }}>
+                        {e.delivery || (e.delivered ? 'Sent' : 'Here only')}
+                      </td>
+                      <td><NextStep step={e.next_step} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <h2 className="jal-settings">Settings</h2>
 
       {/* Team default threshold. One accessor reconciles this with the
           per-subscription override, so the two can never both be "the"
@@ -187,8 +315,7 @@ export default function Alerts() {
             </button>
           </div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8, lineHeight: 1.55 }}>
-            Applies to every subscription that has not set its own. Changing it moves the
-            boundary for all of them at once. Only owners and admins can change this.
+            Applies to every subscription without its own threshold. Owners and admins only.
             {/* The unit travels with the value: a currency threshold only means
                 something where both sides are money, and a platform index level
                 is base 100, where nothing is. */}
@@ -250,20 +377,20 @@ export default function Alerts() {
           <button className="ca-btn ca-btn-primary" onClick={addSub}>Add alert</button>
         </div>
         {channel === 'slack' && !slack.configured && (
-          <div style={{ fontSize: 11, color: 'var(--accent2)', marginTop: 6 }}>No Slack webhook configured yet — set one below (owner/admin).</div>
+          <div style={{ fontSize: 11, color: 'var(--accent2)', marginTop: 6 }}>No Slack webhook configured (Team Slack webhook, below).</div>
         )}
         {channel === 'email' && mailConfigured === false && (
           <div style={{ fontSize: 11, color: 'var(--accent2)', marginTop: 6 }}>
-            E-mail delivery is not set up on this server yet, so e-mail alerts are recorded in the history below but not sent. Use Slack to be notified now.
+            E-mail delivery is not set up on this server: e-mail alerts are recorded in the alert history, not sent. Slack alerts are sent.
           </div>
         )}
       </div>
 
       {/* Subscriptions */}
       <div className="ca-card" style={{ marginTop: 14 }}>
-        <div className="ca-card-title">My subscriptions</div>
+        <div className="ca-card-title">Subscriptions</div>
         {subs.length === 0 ? (
-          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No alerts yet — add one above to get notified.</div>
+          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No subscriptions.</div>
         ) : (
           <table className="ca-table" style={{ width: '100%' }}>
             <thead><tr><th>Trigger</th><th>Scope</th><th className="center">Threshold</th><th className="center">Channel</th><th className="center">Active</th><th className="center">Actions</th></tr></thead>
@@ -278,7 +405,7 @@ export default function Alerts() {
                   <td className="center">
                     {s.trigger_type === 'buy_window' ? '—' : (
                       <span title={s.threshold_source === 'team_default'
-                        ? 'Inheriting the team default — change it above to move this one too'
+                        ? 'Team default threshold'
                         : 'This subscription overrides the team default'}>
                         {s.effective_threshold_pct ?? s.threshold_pct}
                         {s.effective_threshold_unit === 'currency' ? '' : '%'}
@@ -309,31 +436,7 @@ export default function Alerts() {
           <input className="ca-input" style={{ flex: 1, minWidth: 260 }} placeholder="https://hooks.slack.com/services/…" value={slackUrl} onChange={e => setSlackUrl(e.target.value)} />
           <button className="ca-btn ca-btn-primary" onClick={saveSlack}>Save</button>
         </div>
-        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>Owner/admin only. Slack-channel alerts post here.</div>
-      </div>
-
-      {/* History */}
-      <div className="ca-card" style={{ marginTop: 14 }}>
-        <div className="ca-card-title">Alert history</div>
-        {history.length === 0 ? (
-          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No alerts have fired yet. Add a subscription and hit “Run now”.</div>
-        ) : (
-          <div className="ca-scroll-x">
-            <table className="ca-table" style={{ width: '100%' }}>
-              <thead><tr><th className="center">When</th><th>Alert</th><th className="center">Channel</th><th className="center">Delivered</th></tr></thead>
-              <tbody>
-                {history.map(e => (
-                  <tr key={e.id}>
-                    <td className="center" style={{ color: 'var(--muted)', fontSize: 11, whiteSpace: 'nowrap' }}>{fmtTime(e.triggered_at)}</td>
-                    <td>{e.message}</td>
-                    <td className="center"><span className="ca-badge">{e.channel}</span></td>
-                    <td className="center" style={{ color: e.delivered ? 'var(--accent)' : 'var(--muted)' }}>{e.delivered ? '✓' : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>Owners and admins only. Slack-channel alerts post here.</div>
       </div>
     </div>
   );

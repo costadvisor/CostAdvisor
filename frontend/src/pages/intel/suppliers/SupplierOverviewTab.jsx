@@ -213,7 +213,7 @@ export default function SupplierOverviewTab({ supplier: s, familyColor, onFamily
         <div className="ix-col">
           <div className="ix-split">
             {families.length > 0 && (
-              <Panel title="Portfolio by family" caption="Products per family">
+              <Panel title="Products by family" caption="Products per family">
                 <RankedBars items={families} ariaLabel="Products by family" noun="families"
                   onItemClick={onFamilyClick ? (it) => onFamilyClick(it.id != null ? String(it.id) : '') : undefined} />
               </Panel>

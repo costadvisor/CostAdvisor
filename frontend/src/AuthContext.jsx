@@ -4,6 +4,22 @@ import { applyTheme, cacheTheme } from './utils/theme';
 
 const AuthContext = createContext(null);
 
+// localStorage can be missing or throw (private windows, blocked storage); the
+// active team then lasts for this visit only.
+const TEAM_KEY = 'ca_active_team';
+function readSavedTeam() {
+  try { return localStorage.getItem(TEAM_KEY); } catch { return null; }
+}
+function saveTeam(teamId) {
+  try { localStorage.setItem(TEAM_KEY, teamId); } catch { /* not remembered */ }
+}
+// Newest by created_at; a team without a date counts as oldest, and ties keep
+// the server's order.
+function newestTeam(teams) {
+  const time = (t) => { const v = Date.parse(t.created_at || ''); return Number.isNaN(v) ? -Infinity : v; };
+  return teams.reduce((best, t) => (time(t) > time(best) ? t : best), teams[0]);
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [teams, setTeams] = useState([]);
@@ -44,12 +60,17 @@ export function AuthProvider({ children }) {
       })) || [];
       setTeams(userTeams);
 
-      // Set active team (first one, or from localStorage)
-      const savedTeam = localStorage.getItem('ca_active_team');
+      // Active team: the one this browser last used, if the person still
+      // belongs to it. Otherwise the newest team they belong to (the order
+      // of memberships is not meaningful: it picked an older copy of a demo
+      // team loaded twice), remembered so the next visit opens it again.
+      const savedTeam = readSavedTeam();
       if (savedTeam && userTeams.find(t => t.id === savedTeam)) {
         setActiveTeamId(savedTeam);
       } else if (userTeams.length > 0) {
-        setActiveTeamId(userTeams[0].id);
+        const newest = newestTeam(userTeams);
+        setActiveTeamId(newest.id);
+        saveTeam(newest.id);
       }
 
       // Fetch pending invites for badge count
@@ -85,7 +106,7 @@ export function AuthProvider({ children }) {
 
   const switchTeam = (teamId) => {
     setActiveTeamId(teamId);
-    localStorage.setItem('ca_active_team', teamId);
+    saveTeam(teamId);
   };
 
   const logout = async () => {

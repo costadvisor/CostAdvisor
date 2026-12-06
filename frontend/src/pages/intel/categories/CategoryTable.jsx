@@ -1,7 +1,7 @@
 import { Fragment, useMemo } from 'react';
 import { StatusBadge, fmt } from '../../../components/intel';
 import LineProducts from './LineProducts';
-import { STATUSES, STATUS_DEF, mergeLines } from './status';
+import { STATUSES, mergeLines, statusBadge } from './status';
 
 /* The expanded body of one category: what the catalogue holds (member lines
  * → products, then shared objects → lines → products), and what is still to
@@ -57,8 +57,8 @@ function CategoryBody({ category: c, sharedByCode }) {
         {build.length > 0 && (
           <div className="ixc-build">
             <div className="ix-section-label">
-              To build
-              <span className="ixc-label-meta">not in the catalogue yet</span>
+              Not covered yet
+              <span className="ixc-label-meta">what it needs that the catalogue does not hold</span>
             </div>
             <ul className="ixc-build-list">
               {build.map((b) => <li key={b}>{b}</li>)}
@@ -122,7 +122,7 @@ export default function CategoryTable({ categories, open, onToggle, sharedObject
                   </td>
                   <td className="ixc-col-fn">{c.fn || <span className="ix-muted">—</span>}</td>
                   <td className="ixc-col-status">
-                    <StatusBadge status={c.status} title={STATUSES.includes(c.status) ? STATUS_DEF[c.status] : undefined} />
+                    <StatusBadge {...(STATUSES.includes(c.status) ? statusBadge(c.status) : { status: c.status })} />
                   </td>
                   <td className="num">{c.line_count ? fmt.num(c.line_count) : <span className="ix-muted">0</span>}</td>
                   <td className="num">

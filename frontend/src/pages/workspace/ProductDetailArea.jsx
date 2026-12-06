@@ -1,305 +1,278 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
 import { useAlert } from '../../components/ConfirmDialog';
 import { QUARTER_OPTS, qLabel } from '../../utils/quarters';
 import { PIE_COLORS } from '../../utils/constants';
 import { StackedBar } from './wsCharts';
 import { BuySignalBadge, LockHoldBadge } from '../../components/BuyWindows';
-import NotesPanel from '../../components/NotesPanel';
 import { decimalsFor, fmtMoney, fmtNumber } from '../../utils/currency';
-
-// Scrum 25 — negotiation flag states
-const NEG_STATES = [
-  { key: 'none', label: 'No flag', color: 'var(--muted)' },
-  { key: 'in_negotiation', label: 'In negotiation', color: 'var(--accent3)' },
-  { key: 'under_review', label: 'Under review', color: 'var(--accent4)' },
-  { key: 'agreed', label: 'Agreed', color: 'var(--accent)' },
-];
+import ProductHeader from '../../components/product/ProductHeader';
+import AnswerTop from '../../components/product/AnswerTop';
+import FairCheck from '../../components/product/FairCheck';
+import OtherSuppliers from '../../components/product/OtherSuppliers';
+import LibraryStrip, { useLibraryProduct, libraryHeading } from '../../components/product/LibraryStrip';
+import Thread from '../../components/product/Thread';
+import { renegotiatePayload, formulaForPeriod, indexHref, signedPct, fmtDate } from '../../components/product/phUtils';
+import '../../styles/j-product-home.css';
 
 /* ──────────────────────────────────────────────────────────────────────
- * Product detail — a product opens to its formula, its starting point, and
- * its live should-cost (index-evolved to the current quarter). The starting
- * point is first-class here: edit base price / base quarter inline, saved via
- * the existing renegotiate endpoint. No new engine — reads should-cost outputs.
+ * One product home (journeys build, Nov 2026). /portfolio/:id is THE page for
+ * a product line (one product from one supplier). It answers first — should-
+ * cost now against the price paid, and whether the latest rise is fair — then
+ * shows the leverage (other suppliers, the Library), the one thread of the
+ * line (status changes, claims, notes, the outcome and the Strategy actions,
+ * in date order, with the box to add to it), how the should-cost is built,
+ * and the line's tools. Restore round: the header carries the one next step
+ * and the Options row (category strategy, alternative producers); the tools
+ * (Evolution, Brief, Squeeze, Negotiate) sit right under the formula as on
+ * staging, and the thread follows. The formula editor (the builder) is one click
+ * away as a secondary action.
+ *
+ * Data: GET /api/portfolio/product-home/:id (backend services/product_home.py)
+ * plus the cost model itself for the formula and its versions, and the
+ * thread (GET /api/cost-models/:id/thread). No new engine.
  * ──────────────────────────────────────────────────────────────────── */
 
-const NOW = new Date();
-const CUR_Y = NOW.getFullYear();
-const CUR_Q = Math.ceil((NOW.getMonth() + 1) / 3);
-
+// One mount per line: the route keeps the component when only the id changes
+// (the "other suppliers" links do exactly that), and every panel's state —
+// the picked window, the outcome steps, an open breakdown — belongs to a line.
 export default function ProductDetailArea() {
   const { costModelId } = useParams();
+  return <ProductHome key={costModelId} />;
+}
+
+function ProductHome() {
+  const { costModelId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const showAlert = useAlert();
 
+  const [home, setHome] = useState(null);
+  const [fair, setFair] = useState(null);
+  const [fairLoading, setFairLoading] = useState(false);
+  const [win, setWin] = useState(null);                  // { from, to } or null = default window
   const [cm, setCm] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [sc, setSc] = useState({ status: 'loading' });   // live should-cost
   const [buySignal, setBuySignal] = useState(null);       // buy-window signal (backward)
   const [lockHold, setLockHold] = useState(null);         // lock/hold verdict (forward, Scrum 70)
-  const [flagSaving, setFlagSaving] = useState(false);    // negotiation flag save
-  const [showBreakdown, setShowBreakdown] = useState(false);  // Scrum 17 — inspectable numbers
+  const [timingLoaded, setTimingLoaded] = useState(false);
+  // What the thread's add box shows; #outcome opens it on the outcome form.
+  const [composeMode, setComposeMode] = useState(() => ((location.hash || '') === '#outcome' ? 'outcome' : 'note'));
+  const scrolled = useRef(false);
+  // The Library product behind this line, read once for the leverage row and
+  // the timing row (null-safe until the home arrives).
+  const libData = useLibraryProduct(home);
+
+  const loadHome = useCallback(() => api.get(`/api/portfolio/product-home/${costModelId}`), [costModelId]);
+
+  const loadAll = useCallback((quiet = false) => {
+    if (!quiet) { setLoading(true); setError(null); }
+    return Promise.all([loadHome(), api.get(`/api/cost-models/${costModelId}`)])
+      .then(([h, c]) => {
+        setHome(h.data);
+        setCm(c.data);
+        if (!win) setFair(h.data.fair_check);
+      })
+      .catch((err) => setError(formatApiError(err)))
+      .finally(() => setLoading(false));
+  }, [costModelId, loadHome, win]);
+
+  useEffect(() => {
+    scrolled.current = false;
+    setWin(null);
+    loadAll();
+    setTimingLoaded(false);
+    // Timing signals: best-effort, absent for models without history or forecasts.
+    Promise.allSettled([
+      api.get(`/api/portfolio/buy-windows/${costModelId}`),
+      api.get(`/api/portfolio/buy-windows/${costModelId}/verdict`),
+    ]).then(([b, l]) => {
+      setBuySignal(b.status === 'fulfilled' ? b.value.data : null);
+      setLockHold(l.status === 'fulfilled' ? l.value.data : null);
+      setTimingLoaded(true);
+    });
+  }, [costModelId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new window re-reads only the price check.
+  const changeWindow = (w) => {
+    setWin(w);
+    setFairLoading(true);
+    const params = w ? { from_year: w.from.year, from_quarter: w.from.quarter, to_year: w.to.year, to_quarter: w.to.quarter } : {};
+    api.get(`/api/portfolio/product-home/${costModelId}`, { params })
+      .then(({ data }) => setFair(data.fair_check))
+      .catch((err) => showAlert({ title: 'Could not check that window', message: formatApiError(err) }))
+      .finally(() => setFairLoading(false));
+  };
+
+  const goAnchor = useCallback((anchor) => {
+    // The outcome form is a mode of the thread's add box: open it first, then
+    // scroll once it has rendered.
+    if (anchor === 'outcome') setComposeMode('outcome');
+    setTimeout(() => {
+      const el = document.getElementById(anchor);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const input = el.querySelector('input:not([type="checkbox"])') || el.querySelector('button');
+      if (input) setTimeout(() => input.focus({ preventScroll: true }), 400);
+    }, 0);
+  }, []);
+
+  // /portfolio/:id#outcome — the router does not scroll to an anchor that
+  // renders after the data arrives, so scroll once it is there.
+  useEffect(() => {
+    if (!home || scrolled.current) return;
+    const anchor = (location.hash || '').replace('#', '');
+    if (anchor) {
+      scrolled.current = true;
+      setTimeout(() => goAnchor(anchor), 150);
+    }
+  }, [home, location.hash, goAnchor]);
+
+  if (loading && !home) return <div className="ca-page ca-fade-in"><div style={{ padding: 20, color: 'var(--muted)' }}>Loading…</div></div>;
+  if (error) return <div className="ca-page ca-fade-in"><div className="ca-card" style={{ color: 'var(--accent2)' }}>Error: {error}</div></div>;
+  if (!home || !cm) return null;
+
+  const fv = cm.formula_versions?.[0] || null;
+  if (!fv) {
+    return (
+      <div className="ca-page ca-fade-in ph-page">
+        <ProductHeader home={home} onAnchor={goAnchor} />
+        <div className="ph-empty">
+          <div>No formula yet: no should-cost to compare with.</div>
+          <button className="ca-btn ca-btn-primary" onClick={() => navigate(`/cost-models/${costModelId}`)}>Build formula</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ca-page ca-fade-in ph-page">
+      <ProductHeader home={home} onAnchor={goAnchor} />
+      <AnswerTop home={home} />
+      {home.answer?.paid != null && <FairCheck home={home} fair={fair} loading={fairLoading} onWindow={changeWindow} />}
+
+      <LeverageRow home={home} libData={libData} />
+
+      <HowItIsBuilt
+        home={home} cm={cm} costModelId={costModelId} buySignal={buySignal} lockHold={lockHold} timingLoaded={timingLoaded}
+        libData={libData} onSaved={() => loadAll(true)} showAlert={showAlert} navigate={navigate}
+      />
+
+      <Thread home={home} cm={cm} mode={composeMode} onMode={setComposeMode} onHomeChanged={() => loadAll(true)} />
+    </div>
+  );
+}
+
+// The team's other suppliers beside the Library's market for the chemical;
+// both read the same catalogue product once (loaded by the page).
+function LeverageRow({ home, libData }) {
+  return (
+    <div className="ph-grid2">
+      <OtherSuppliers home={home} libData={libData} />
+      <LibraryStrip home={home} libData={libData} />
+    </div>
+  );
+}
+
+/* How the should-cost is built: the starting point (editable), the formula
+ * (each line linked to its index), the timing signals and the itemised
+ * breakdown. Secondary to the answer above, so it sits below it. */
+function HowItIsBuilt({ home, cm, costModelId, buySignal, lockHold, timingLoaded, libData, onSaved, showAlert, navigate }) {
+  const fv = cm.formula_versions[0];
+  const a = home.answer || {};
+  const asOf = { y: a.as_of_year, q: a.as_of_quarter };
+  // The version that prices "now" (an agreed price can start a later one).
+  const nowFv = asOf.y ? formulaForPeriod(cm.formula_versions, asOf.y, asOf.q) : fv;
+  const upcoming = nowFv && nowFv !== fv ? fv : null;
+  const basePrice = Number(nowFv.base_price);
+  const liveVal = a.should_cost;
+  const deltaPct = liveVal != null && basePrice ? ((liveVal - basePrice) / basePrice) * 100 : null;
+  const unit = home.unit;
+
+  const [editing, setEditing] = useState(false);
+  const [spPrice, setSpPrice] = useState('');
+  const [spPeriod, setSpPeriod] = useState('');
+  const [saving, setSaving] = useState(false);
   const [breakdown, setBreakdown] = useState(null);
   const [breakdownErr, setBreakdownErr] = useState(null);
 
-  // Starting-point editor
-  const [editing, setEditing] = useState(false);
-  const [spPrice, setSpPrice] = useState('');
-  const [spPeriod, setSpPeriod] = useState('');          // "year-quarter"
-  const [saving, setSaving] = useState(false);
-
-  // "Today" is the model's latest quarter with data, the quarter Portfolio,
-  // Monitor and the brief price at. The calendar quarter only carries the last
-  // month forward, so this page read €292 "as of Q4 2026" beside their €291.
-  const asOf = (m) => (m?.as_of_year ? { y: m.as_of_year, q: m.as_of_quarter } : { y: CUR_Y, q: CUR_Q });
-
-  const loadSc = (m) => {
-    const { y, q } = asOf(m);
-    setSc({ status: 'loading' });
-    api.post('/api/costing/should-cost', { cost_model_id: costModelId, target_year: y, target_quarter: q })
-      .then(({ data }) => setSc({ status: 'ok', ...data }))
-      .catch(err => setSc({ status: 'err', msg: formatApiError(err) }));
-  };
-
-  const loadCm = () => {
-    setLoading(true);
-    setError(null);
-    api.get(`/api/cost-models/${costModelId}`)
-      .then(({ data }) => { setCm(data); loadSc(data); })
-      .catch(err => setError(formatApiError(err)))
-      .finally(() => setLoading(false));
-  };
-
-  // Buy-window signal (Scrum 22) — best-effort; absent for models without history.
-  const loadBuy = () => {
-    api.get(`/api/portfolio/buy-windows/${costModelId}`)
-      .then(({ data }) => setBuySignal(data))
-      .catch(() => setBuySignal(null));
-  };
-
-  // Forward lock/hold verdict (Scrum 70 Part 2) — best-effort; "insufficient"
-  // until the series has been projected, same graceful-absence pattern as loadBuy.
-  const loadLockHold = () => {
-    api.get(`/api/portfolio/buy-windows/${costModelId}/verdict`)
-      .then(({ data }) => setLockHold(data))
-      .catch(() => setLockHold(null));
-  };
-
-  useEffect(() => { loadCm(); loadBuy(); loadLockHold(); /* eslint-disable-next-line */ }, [costModelId]);
-
-  // Scrum 17 — should-cost breakdown, fetched lazily on first expand.
-  const toggleBreakdown = () => {
-    const next = !showBreakdown;
-    setShowBreakdown(next);
-    if (next && !breakdown && !breakdownErr) {
-      api.post('/api/costing/should-cost/breakdown', { cost_model_id: costModelId, target_year: asOf(cm).y, target_quarter: asOf(cm).q })
-        .then(({ data }) => setBreakdown(data))
-        .catch(err => setBreakdownErr(formatApiError(err)));
-    }
-  };
-
-  // Scrum 25 — set the negotiation flag (needs costing.edit; backend enforces).
-  const setNegotiation = async (state) => {
-    setFlagSaving(true);
-    try {
-      await api.put(`/api/cost-models/${costModelId}/flag`, { negotiation_state: state });
-      setCm(prev => ({ ...prev, negotiation_state: state }));
-    } catch (e) {
-      showAlert({ title: 'Could not update flag', message: formatApiError(e) });
-    } finally {
-      setFlagSaving(false);
-    }
-  };
-
-  const fv = cm?.formula_versions?.[0] || null;
-
+  // Edit the starting point shown (the one pricing today). A later agreed
+  // starting point is changed from the outcome panel.
   const startEdit = () => {
-    if (!fv) return;
-    setSpPrice(String(fv.base_price));
-    setSpPeriod(`${fv.base_year}-${fv.base_quarter}`);
+    setSpPrice(String(nowFv.base_price));
+    setSpPeriod(`${nowFv.base_year}-${nowFv.base_quarter}`);
     setEditing(true);
   };
-
   const saveStartingPoint = async () => {
     const price = Number(spPrice);
     if (!price || price <= 0) { showAlert({ title: 'Invalid price', message: 'Base price must be a positive number.' }); return; }
     const [yy, qq] = spPeriod.split('-').map(Number);
-    // Reconstruct the FULL formula version, changing only the starting point.
     // renegotiate upserts on (base_year, base_quarter): same quarter updates in
     // place; a new quarter records a new formula version (which becomes current).
-    const payload = {
-      formula_type: fv.formula_type || 'simple',
-      base_price: price,
-      base_year: yy,
-      base_quarter: qq,
-      margin_type: fv.margin_type || 'pct',
-      margin_value: fv.margin_value,
-      incoterm: fv.incoterm || null,
-      named_place: fv.named_place || null,
-      landed_cost_adjustments: fv.landed_cost_adjustments || null,
-      notes: fv.notes || null,
-      // The catalogue link and each line's provenance go back as they came, as
-      // the builder sends them: leaving them out unlinked a tracking model (its
-      // live should-cost moved) and dropped nested cost-model lines.
-      source_coverage_id: fv.source_coverage_id || null,
-      link_mode: fv.source_coverage_id ? (fv.link_mode || 'pinned') : null,
-      ...(fv.formula_type === 'advanced'
-        ? { expression: fv.expression, variables: fv.variables }
-        : {
-            components: (fv.components || []).map(c => ({
-              label: c.label,
-              commodity_name: c.commodity_name || null,
-              commodity_id: c.commodity_id ?? null,
-              weight: c.weight,
-              component_type: c.component_type ?? null,
-              depth: c.depth ?? null,
-              via_template_id: c.via_template_id ?? null,
-              line_region: c.line_region ?? null,
-              is_proxy: c.is_proxy ?? null,
-              child_cost_model_id: c.child_cost_model_id ?? null,
-            })),
-          }),
-    };
     setSaving(true);
     try {
-      await api.post(`/api/cost-models/${costModelId}/renegotiate`, payload);
+      await api.post(`/api/cost-models/${costModelId}/renegotiate`, renegotiatePayload(nowFv, price, yy, qq));
       setEditing(false);
       setBreakdown(null);
-      loadCm();
+      onSaved();
     } catch (err) {
       showAlert({ title: 'Could not save', message: formatApiError(err) });
     } finally {
       setSaving(false);
     }
   };
+  // The euro breakdown is shown with the formula, not behind a toggle; it is
+  // read again after a save (setBreakdown(null) above).
+  useEffect(() => {
+    if (breakdown || breakdownErr) return;
+    let alive = true;
+    api.post('/api/costing/should-cost/breakdown', { cost_model_id: costModelId, target_year: asOf.y, target_quarter: asOf.q })
+      .then(({ data }) => { if (alive) setBreakdown(data); })
+      .catch((err) => { if (alive) setBreakdownErr(formatApiError(err)); });
+    return () => { alive = false; };
+  }, [costModelId, asOf.y, asOf.q, breakdown, breakdownErr]);
 
-  if (loading) return <div className="ca-page ca-fade-in"><div style={{ padding: 20, color: 'var(--muted)' }}>Loading…</div></div>;
-  if (error) return <div className="ca-page ca-fade-in"><div className="ca-card" style={{ color: 'var(--accent2)' }}>Error: {error}</div></div>;
-  if (!cm) return null;
-  if (!fv) {
-    return (
-      <div className="ca-page ca-fade-in">
-        <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => navigate('/portfolio')}>← Portfolio</button>
-        <div className="ca-card" style={{ textAlign: 'center', padding: 48, marginTop: 12 }}>
-          <div style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>This cost model has no formula yet.</div>
-          <button className="ca-btn ca-btn-primary" onClick={() => navigate(`/cost-models/${costModelId}`)}>Build the formula</button>
-        </div>
-      </div>
-    );
-  }
-
-  const unit = cm.product_unit || (sc.status === 'ok' ? sc.unit : '');
-  const basePrice = Number(fv.base_price);
-  const liveVal = sc.status === 'ok' ? sc.should_cost : null;
-  const money = (v) => fmtMoney(v, cm.currency, { scale: liveVal });
-  const deltaPct = liveVal != null && basePrice ? ((liveVal - basePrice) / basePrice) * 100 : null;
-
-  // Weight breakdown for the simple-mode formula (component weights + margin remainder).
-  const compWeightSum = (fv.components || []).reduce((s, c) => s + (Number(c.weight) || 0), 0);
+  const compWeightSum = (nowFv.components || []).reduce((s, c) => s + (Number(c.weight) || 0), 0);
   const marginRemainder = Math.max(0, 1 - compWeightSum);
   const segments = [
-    ...(fv.components || []).map((c, i) => ({ label: c.label, pct: (Number(c.weight) || 0) * 100, color: PIE_COLORS[i % PIE_COLORS.length] })),
+    ...(nowFv.components || []).map((c, i) => ({ label: c.label, pct: (Number(c.weight) || 0) * 100, color: PIE_COLORS[i % PIE_COLORS.length] })),
     ...(marginRemainder > 0.001 ? [{ label: 'Margin / other', pct: marginRemainder * 100, color: 'var(--muted)' }] : []),
   ];
+  const buyOk = buySignal?.signal && buySignal.signal !== 'insufficient';
+  const lockOk = lockHold?.verdict && lockHold.verdict !== 'insufficient';
+  // No workspace forecast for these indexes: say what the Library's forecast
+  // for the chemical says (the strip above reads the same), or hide the row.
+  const libHeading = libData?.state === 'ok' ? libraryHeading(libData.market) : null;
+  const contract = home.contract;
 
   return (
-    <div className="ca-page ca-fade-in">
-      <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => navigate('/portfolio')}>← Portfolio</button>
-
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginTop: 10 }}>
+    <section aria-labelledby="ph-built-title">
+      <div className="ph-panel-head" style={{ marginBottom: 12 }}>
         <div>
-          <div className="ca-h1">{cm.product_name}</div>
-          <p className="ca-subtitle" style={{ marginBottom: 0 }}>
-            {cm.product_reference ? <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{cm.product_reference} · </span> : null}
-            {cm.supplier_name || 'No supplier'} · {cm.region}{cm.destination_country ? ` → ${cm.destination_country}` : ''}
-            {cm.product_unit ? ` · per ${cm.product_unit}` : ''}
-            {cm.product_active_content != null ? ` · ${(cm.product_active_content * 100).toFixed(0)}% active` : ''}
-          </p>
+          <div className="ph-panel-kicker">Detail</div>
+          <h2 className="ph-panel-title" id="ph-built-title">How the should-cost is built</h2>
         </div>
-        <button className="ca-btn ca-btn-primary" onClick={() => navigate(`/cost-models/${costModelId}`)}>Edit formula</button>
+        <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => navigate(`/cost-models/${costModelId}`)}>{home.can_edit ? 'Edit formula' : 'See the formula'}</button>
       </div>
-
-      {/* Negotiation flag (Scrum 25) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Status</span>
-        {NEG_STATES.map(s => {
-          const active = (cm.negotiation_state || 'none') === s.key;
-          return (
-            <button key={s.key} disabled={flagSaving} onClick={() => setNegotiation(s.key)}
-              className="ca-btn ca-btn-sm"
-              style={{
-                borderColor: active ? s.color : 'var(--border)',
-                color: active ? s.color : 'var(--text-secondary)',
-                background: active ? 'var(--surface2)' : 'transparent',
-                fontWeight: active ? 700 : 400,
-              }}>
-              {s.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Live should-cost + starting point */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, margin: '16px 0' }}>
-        <div className="ca-result">
-          <div className="ca-result-label">Live should-cost · as of Q{asOf(cm).q} {asOf(cm).y}</div>
-          {sc.status === 'loading' ? (
-            <div className="ca-result-big" style={{ color: 'var(--muted)' }}>…</div>
-          ) : sc.status === 'err' ? (
-            <div style={{ color: 'var(--accent2)', fontSize: 13, marginTop: 8 }}>{sc.msg || 'Could not compute should-cost.'}</div>
-          ) : (
-            <>
-              <div className="ca-result-big">{fmtMoney(liveVal, cm.currency)}<span style={{ fontSize: 14, color: 'var(--muted)', fontWeight: 400 }}> /{unit}</span></div>
-              {deltaPct != null && (
-                <div style={{ marginTop: 4, fontSize: 12, color: deltaPct > 0 ? 'var(--accent2)' : deltaPct < 0 ? 'var(--accent)' : 'var(--muted)' }}>
-                  {deltaPct > 0 ? '+' : ''}{deltaPct.toFixed(1)}% since starting point
-                </div>
-              )}
-              {(buySignal?.signal && buySignal.signal !== 'insufficient') || (lockHold?.verdict && lockHold.verdict !== 'insufficient') ? (
-                <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {buySignal && buySignal.signal !== 'insufficient' && (
-                    <span title="Current should-cost vs the trailing 4-quarter average">
-                      <BuySignalBadge signal={buySignal.signal} deviationPct={buySignal.deviation_pct} />
-                    </span>
-                  )}
-                  {lockHold && lockHold.verdict !== 'insufficient' && (
-                    <LockHoldBadge verdict={lockHold.verdict} deviationPct={lockHold.deviation_pct} horizonQuarters={lockHold.horizon_quarters} />
-                  )}
-                </div>
-              ) : null}
-              <hr className="ca-sep" />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-                {/* At the should-cost's scale, so the split reads like the total. */}
-                <Metric label="Indexed cost" value={money(sc.cost_before_margin)} color="var(--accent3)" />
-                <Metric label="Margin" value={money(sc.margin_amount)} color="var(--accent2)" />
-                <Metric label={`Per active ${unit}`} value={money(sc.per_active_unit)} color="var(--accent4)" />
-              </div>
-              <button className="ca-btn-link" style={{ fontSize: 11, marginTop: 10 }} onClick={toggleBreakdown}>
-                {showBreakdown ? '▾ Hide breakdown' : '▸ Show breakdown'}
-              </button>
-            </>
-          )}
-        </div>
-
-        <div className="ca-card">
+      <div className="ph-built">
+        <div className="ph-panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <div className="ca-card-title" style={{ marginBottom: 0 }}>Starting point</div>
-            {!editing && <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={startEdit}>Edit</button>}
+            <div className="ph-panel-kicker" style={{ marginBottom: 0 }}>Starting point</div>
+            {!editing && home.can_edit && <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={startEdit}>Edit</button>}
           </div>
           {editing ? (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
-                  <label className="ca-label">Base price ({cm.currency}{unit ? ` / ${unit}` : ''})</label>
-                  <input className="ca-input" type="number" step="any" min={0} value={spPrice} onChange={e => setSpPrice(e.target.value)} />
+                  <label className="ca-label" htmlFor="ph-sp-price">Base price ({cm.currency}{unit ? ` / ${unit}` : ''})</label>
+                  <input id="ph-sp-price" className="ca-input" type="number" step="any" min={0} value={spPrice} onChange={(e) => setSpPrice(e.target.value)} />
                 </div>
                 <div>
-                  <label className="ca-label">Base quarter</label>
-                  <select className="ca-select" value={spPeriod} onChange={e => setSpPeriod(e.target.value)}>
-                    {QUARTER_OPTS.map(o => <option key={o.label} value={`${o.year}-${o.quarter}`}>{o.label}</option>)}
+                  <label className="ca-label" htmlFor="ph-sp-q">Base quarter</label>
+                  <select id="ph-sp-q" className="ca-select" value={spPeriod} onChange={(e) => setSpPeriod(e.target.value)}>
+                    {QUARTER_OPTS.map((o) => <option key={o.label} value={`${o.year}-${o.quarter}`}>{o.label}</option>)}
                   </select>
                 </div>
               </div>
@@ -312,98 +285,132 @@ export default function ProductDetailArea() {
               </div>
             </>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 26, fontWeight: 700 }}>{fmtMoney(basePrice, cm.currency)}</div>
-                <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase' }}>Base price{unit ? ` / ${unit}` : ''}</div>
+            <>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 18, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700 }}>{fmtMoney(basePrice, cm.currency)}</div>
+                  <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase' }}>Base price{unit ? ` / ${unit}` : ''}</div>
+                </div>
+                <div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700 }}>{qLabel(nowFv.base_year, nowFv.base_quarter)}</div>
+                  <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase' }}>Base quarter</div>
+                </div>
               </div>
-              <div>
-                <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 26, fontWeight: 700 }}>{qLabel(fv.base_year, fv.base_quarter)}</div>
-                <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase' }}>Base quarter</div>
-              </div>
-            </div>
+              {deltaPct != null && (
+                <div style={{ fontSize: 12, marginTop: 10, color: 'var(--text-secondary)' }}>
+                  Should-cost has moved <span className={deltaPct > 0 ? 'ph-up' : deltaPct < 0 ? 'ph-down' : ''}>{signedPct(deltaPct)}</span> since then (to {fmtMoney(liveVal, cm.currency)} at {a.as_of_label}).
+                </div>
+              )}
+              {upcoming && (
+                <div className="ph-chip good" style={{ marginTop: 10 }}>
+                  Next starting point: {fmtMoney(Number(upcoming.base_price), cm.currency)} from {qLabel(upcoming.base_year, upcoming.base_quarter)}
+                </div>
+              )}
+            </>
           )}
-        </div>
-      </div>
-
-      {/* Breakdown at full width: seven columns squeezed into the half-width
-          card wrapped every component name over four or five lines. */}
-      {showBreakdown && sc.status === 'ok' && (
-        <div style={{ marginBottom: 16 }}>
-          <ShouldCostBreakdownTable breakdown={breakdown} error={breakdownErr} currency={cm.currency} asOf={`Q${asOf(cm).q} ${asOf(cm).y}`} />
-        </div>
-      )}
-
-      {/* Formula */}
-      <div className="ca-card">
-        <div className="ca-card-title">Formula · {fv.formula_type === 'advanced' ? 'Advanced expression' : 'Simple parts + weights'}</div>
-        {fv.formula_type === 'advanced' ? (
-          <>
-            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, background: 'var(--surface2)', padding: 12, borderRadius: 'var(--radius)', overflowX: 'auto' }}>
-              {fv.expression || <span style={{ color: 'var(--muted)' }}>No expression.</span>}
+          <div className="ph-timing">
+            <div className="ph-panel-kicker" style={{ marginBottom: 0 }}>Timing</div>
+            <div className="ph-timing-row">
+              <div className="k">Buy window<small>Costs now against their last 4 quarters</small></div>
+              <div>
+                {!timingLoaded ? <span className="ph-muted ph-small">…</span>
+                  : buyOk ? <BuySignalBadge signal={buySignal.signal} deviationPct={buySignal.deviation_pct} />
+                    : <span className="ph-muted ph-small">Not enough history yet</span>}
+              </div>
             </div>
-            {fv.variables && Object.keys(fv.variables).length > 0 && (
-              <table className="ca-table" style={{ marginTop: 12 }}>
-                <thead><tr><th>Variable</th><th>Type</th><th>Index / value</th></tr></thead>
+            {(!timingLoaded || lockOk || libHeading) && (
+              <div className="ph-timing-row">
+                <div className="k">Lock or wait
+                  <small>{lockOk || !timingLoaded ? "Forecast of this line's indexes" : 'Library forecast for this product'}</small>
+                </div>
+                <div>
+                  {!timingLoaded ? <span className="ph-muted ph-small">…</span>
+                    : lockOk ? <LockHoldBadge verdict={lockHold.verdict} deviationPct={lockHold.deviation_pct} horizonQuarters={lockHold.horizon_quarters} />
+                      : (
+                        <span className="ph-small" title="The workspace forecast covers the quarterly index store only; this is the Library's market forecast for the product, not this line's price.">
+                          Library forecast{libHeading.vintageShort ? ` (${libHeading.vintageShort})` : ''}: {libHeading.word.toLowerCase()} to {libHeading.to}
+                        </span>
+                      )}
+                </div>
+              </div>
+            )}
+            {contract && (contract.covered || contract.can_edit) && (
+              <div className="ph-timing-row">
+                <div className="k">Contract notice date<small>Last day to give notice or renegotiate</small></div>
+                <div className="ph-small">
+                  {contract.covered ? (
+                    <Link to={`/contracts?contract=${encodeURIComponent(contract.covered.id)}`}>
+                      {contract.covered.notice_deadline
+                        ? <>{fmtDate(contract.covered.notice_deadline)}{contract.covered.days_to_notice != null
+                          ? (contract.covered.days_to_notice >= 0 ? ` · in ${contract.covered.days_to_notice} days` : ' · passed')
+                          : ''}</>
+                        : <>Contract{contract.covered.reference ? ` ${contract.covered.reference}` : ''}: no notice date yet</>}
+                    </Link>
+                  ) : (
+                    <Link to={`/contracts?new=1&cost_model=${encodeURIComponent(costModelId)}`}>Add contract notice date</Link>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="ph-panel">
+          <div className="ph-panel-kicker">Formula · {nowFv.formula_type === 'advanced' ? 'expression' : 'cost lines and weights'}</div>
+          {nowFv.formula_type === 'advanced' ? (
+            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, background: 'var(--surface2)', padding: 12, borderRadius: 'var(--radius)', overflowX: 'auto' }}>
+              {nowFv.expression || <span style={{ color: 'var(--muted)' }}>No expression.</span>}
+            </div>
+          ) : (
+            <>
+              {segments.length > 0 && <div style={{ margin: '6px 0 12px' }}><StackedBar segments={segments} height={12} /></div>}
+              <table className="ph-lines">
+                <thead><tr><th>Cost line</th><th>Follows index</th><th className="num">Weight</th></tr></thead>
                 <tbody>
-                  {Object.entries(fv.variables).map(([name, def]) => (
-                    <tr key={name}>
-                      <td style={{ fontFamily: "'JetBrains Mono', monospace" }}>{name}</td>
-                      <td style={{ color: 'var(--text-secondary)' }}>{def?.type || 'fixed'}</td>
-                      <td style={{ color: 'var(--text-secondary)' }}>{def?.type === 'index' ? (def.commodity_name || `index #${def.commodity_id ?? '—'}`) : (def?.value ?? '—')}</td>
+                  {(nowFv.components || []).map((c, i) => (
+                    <tr key={c.id ?? i}>
+                      <td>
+                        <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: PIE_COLORS[i % PIE_COLORS.length], marginRight: 8 }} />
+                        <span className="ph-line-name">{c.label}</span>
+                      </td>
+                      <td className="ph-line-follows" style={{ fontSize: 12 }}>
+                        {c.commodity_id ? <Link to={indexHref(c.commodity_id, home.region)}>{c.commodity_name || `index #${c.commodity_id}`}</Link>
+                          : <span className="ph-muted">fixed, no index</span>}
+                      </td>
+                      <td className="num">{((Number(c.weight) || 0) * 100).toFixed(1)}%</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            )}
-          </>
-        ) : (
-          <>
-            {segments.length > 0 && <div style={{ marginBottom: 12 }}><StackedBar segments={segments} height={16} /></div>}
-            <table className="ca-table">
-              <thead><tr><th>Component</th><th>Reference index</th><th className="center">Weight</th></tr></thead>
-              <tbody>
-                {(fv.components || []).map((c, i) => (
-                  <tr key={c.id ?? i}>
-                    <td style={{ fontWeight: 500 }}>
-                      <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: PIE_COLORS[i % PIE_COLORS.length], marginRight: 8 }} />
-                      {c.label}
-                    </td>
-                    <td style={{ color: 'var(--text-secondary)' }}>{c.commodity_name || <span style={{ color: 'var(--muted)' }}>fixed / none</span>}</td>
-                    <td className="center" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{((Number(c.weight) || 0) * 100).toFixed(1)}%</td>
-                  </tr>
-                ))}
-                {(fv.components || []).length === 0 && (
-                  <tr><td colSpan={3} style={{ color: 'var(--muted)', padding: 16 }}>No components.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </>
-        )}
+              {Number(nowFv.margin_value) > 0 && (
+                <div className="ph-small ph-muted" style={{ marginTop: 8 }}>
+                  Plus a margin of {nowFv.margin_type === 'pct' ? `${Number(nowFv.margin_value)}%` : fmtMoney(Number(nowFv.margin_value), cm.currency)} on top of the cost lines.
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
-
-      {/* Actions */}
-      <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
-        <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/evolution`)}>Evolution</button>
-        <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/negotiate/${costModelId}`)}>Brief</button>
-        <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/squeeze`)}>Squeeze</button>
-        <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/negotiate/${costModelId}`)}>Negotiate</button>
+      {/* The line's tools, right under the formula as on staging: Evolution,
+          Brief, Squeeze and Negotiate, then its prices and documents. One
+          row, kept whole even where the header's step opens one of them. */}
+      <nav className="ph-panel" style={{ padding: '14px 20px', marginTop: 12 }} aria-label="Tools for this line">
+        <div className="ph-tools" style={{ alignItems: 'center' }}>
+          <span className="ph-panel-kicker" style={{ margin: '0 6px 0 0' }}>Tools</span>
+          <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/cost-models/${costModelId}/evolution`}>Evolution</Link>
+          <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/negotiate/${costModelId}`}>Brief</Link>
+          <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/cost-models/${costModelId}/squeeze`}>Squeeze</Link>
+          <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/negotiate/${costModelId}/prep`}>Negotiate</Link>
+          <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/cost-models/${costModelId}/pricing`}>Prices &amp; volumes</Link>
+          <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/supplier-documents?product=${encodeURIComponent(costModelId)}`}>Quotes &amp; price lists</Link>
+        </div>
+      </nav>
+      <div style={{ marginTop: 12 }}>
+        <div className="ph-panel-kicker" style={{ marginBottom: 0 }}>Should-cost breakdown{a.as_of_label ? ` · ${a.as_of_label}` : ''}</div>
+        <ShouldCostBreakdownTable breakdown={breakdown} error={breakdownErr} currency={cm.currency} asOf={a.as_of_label}
+          rowsHint={(nowFv.components || []).length} />
       </div>
-
-      {/* Team notes (Scrum 25) */}
-      <div style={{ marginTop: 16 }}>
-        <NotesPanel costModelId={costModelId} />
-      </div>
-    </div>
-  );
-}
-
-function Metric({ label, value, color }) {
-  return (
-    <div style={{ textAlign: 'center' }}>
-      <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 18, fontWeight: 700, color }}>{value}</div>
-      <div style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>{label}</div>
-    </div>
+    </section>
   );
 }
 
@@ -420,9 +427,18 @@ const SOURCE_LABEL = {
 // Scrum 17 — itemized should-cost: index name, weight, base/current value, ratio,
 // contribution, and source, with a footer that sums to exactly the should-cost shown
 // above (mirrors FormulaDetailModal's resolved-recipe table pattern).
-function ShouldCostBreakdownTable({ breakdown, error, currency, asOf }) {
+function ShouldCostBreakdownTable({ breakdown, error, currency, asOf, rowsHint = 0 }) {
   if (error) return <div className="ca-card" style={{ marginTop: 10, color: 'var(--accent2)', fontSize: 12 }}>Error: {error}</div>;
-  if (!breakdown) return <div style={{ marginTop: 10, color: 'var(--muted)', fontSize: 12 }}>Loading…</div>;
+  // While it loads, hold about the table's height (head, one row per cost
+  // line, the three total rows), so a link to #outcome or #price-check that
+  // scrolled before it arrived stays on its target.
+  if (!breakdown) {
+    return (
+      <div style={{ marginTop: 10, color: 'var(--muted)', fontSize: 12, minHeight: rowsHint ? (rowsHint + 4) * 42 : undefined }}>
+        Loading…
+      </div>
+    );
+  }
 
   const mono = { fontFamily: "'JetBrains Mono', monospace" };
   // One fixed-locale money scale for the whole column (the should-cost's), so
@@ -435,7 +451,7 @@ function ShouldCostBreakdownTable({ breakdown, error, currency, asOf }) {
   const allCarried = indexed.length > 0 && indexed.every(c => /carry_forward/.test(c.source));
 
   return (
-    <div style={{ marginTop: 10, border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+    <div style={{ marginTop: 10, border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden', background: 'var(--surface)' }}>
       <div className="ca-scroll-x ca-scroll-x--full">
         <table className="ca-table" style={{ margin: 0 }}>
           <thead>
@@ -459,9 +475,7 @@ function ShouldCostBreakdownTable({ breakdown, error, currency, asOf }) {
               <tr key={i}>
                 <td style={{ fontSize: 12 }}>
                   {/* Scrum 27 — a line that came through a nested cost model is
-                      indented and named. A breakdown that flattened a sub-model
-                      into an anonymous row would hide the structure the whole
-                      feature exists to show. */}
+                      indented and named. */}
                   {c.via_cost_model_name && (
                     <span style={{ color: 'var(--accent4)', marginRight: 6 }} title={`Resolved from the nested cost model "${c.via_cost_model_name}"`}>
                       ↳

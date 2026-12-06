@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../../../api';
 import {
   EmptyState, ErrorState, LoadingPanel, KpiTile, useApi, GEMSTONES, gemstoneColor, fmt,
@@ -10,14 +11,30 @@ import ActionTimeline, { actionWindow } from './ActionTimeline';
 import OppDialog from './OppDialog';
 import useUrlState from '../useUrlState';
 import {
-  ACTION_STATUSES, countActions, isOverdue, statusTone, strategyUrl, todayIso, useTeamMembers, plural,
+  ACTION_STATUSES, countActions, isOverdue, statusTone, strategyUrl, todayIso, useTeamMembers, plural, leverKey,
 } from './OppShared';
 import '../../../styles/strategy-opps.css';
+import '../../../styles/j-category.css';
 
 /* Strategy › category › Actions Management.
- * The team's actions on this category's opportunities, grouped gemstone →
- * opportunity like the mockup, as a table or a timeline. Status and %
- * complete edit in place; the rest through the add / edit dialog. */
+ * The team's actions on this category's opportunities, grouped lever family →
+ * opportunity like the mockup, as a table or a timeline (Gantt). Status and %
+ * complete edit in place; the rest through the add / edit dialog.
+ *
+ * Kept from later rounds: each action names what it concerns (a line bought
+ * or a supplier) and links to the screen where the work is — the negotiation
+ * brief, the product's page, its producers (API `open`); "Export plan" opens
+ * the one-page plan (/strategy/:slug/plan). ?act_add=<lever key> still opens
+ * the add form on that lever, so older links keep working. */
+
+// Where an action's link leads, named after the page it opens (API `open.kind`).
+const OPEN_LABEL = {
+  brief: 'Negotiation brief',
+  makers: 'Alternative producers',
+  product: 'Product page',
+  maker: 'Producer profile',
+  supplier: 'Supplier page',
+};
 
 const enc = encodeURIComponent;
 const NO_FILTERS = { status: '', assignee: '', gem: '' };
@@ -54,9 +71,23 @@ function PctCell({ value, onCommit, label, disabled }) {
   );
 }
 
-function ActionTable({ actions, today, onPatch, onEdit, onDelete, readOnly }) {
+/* What an action concerns. A product line opens its product home (with a
+   way back to this category); a supplier alone stays text (its Open button
+   says where it leads). */
+function Concerns({ about, from }) {
+  const text = [about.product, about.supplier, about.site].filter(Boolean).join(' · ');
+  if (about.cost_model_id) {
+    return (
+      <Link className="so-concerns so-concerns-link" to={`/portfolio/${about.cost_model_id}`} state={{ from }}
+        title="Open the product home">{text}</Link>
+    );
+  }
+  return <span className="so-concerns" title="What this action concerns">{text}</span>;
+}
+
+function ActionTable({ actions, today, onPatch, onEdit, onDelete, readOnly, from }) {
   return (
-    <div className="ix-table-wrap">
+    <div className="ix-table-wrap jcat-scroll">
       <table className="ix-table so-atable">
         <colgroup>
           <col />
@@ -86,6 +117,17 @@ function ActionTable({ actions, today, onPatch, onEdit, onDelete, readOnly }) {
                 <td>
                   <div className="so-a-title">{a.title}</div>
                   {a.description && <div className="so-a-desc" title={a.description}>{a.description}</div>}
+                  {(a.about || (a.open && a.open.kind !== 'plan')) && (
+                  <div className="so-concerns-row">
+                    {a.about && <Concerns about={a.about} from={from} />}
+                    {a.open && a.open.kind !== 'plan' && (
+                      <Link className="so-open-link" to={a.open.href}
+                        aria-label={`${OPEN_LABEL[a.open.kind] || a.open.label}: ${a.title}`}>
+                        {OPEN_LABEL[a.open.kind] || a.open.label}
+                      </Link>
+                    )}
+                  </div>
+                  )}
                 </td>
                 <td>{a.assignee?.name || <span className="ix-muted">Unassigned</span>}</td>
                 <td className="ix-mono">{a.start_date ? fmt.date(a.start_date) : <span className="ix-muted">—</span>}</td>
@@ -121,7 +163,7 @@ function ActionTable({ actions, today, onPatch, onEdit, onDelete, readOnly }) {
   );
 }
 
-export default function ActionsTab({ slug, teamId }) {
+export default function ActionsTab({ slug, teamId, onChanged, categoryName }) {
   const { addToast } = useToast();
   const confirm = useConfirm();
   const params = useMemo(() => ({ team_id: teamId }), [teamId]);
@@ -147,6 +189,16 @@ export default function ActionsTab({ slug, teamId }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [dialog, setDialog] = useState(null);
   const seq = useRef({});
+  // An older link with ?act_add=<lever key> lands with the add form open on that lever.
+  const [search, setSearch] = useSearchParams();
+  useEffect(() => {
+    const want = search.get('act_add');
+    if (want && actions && cat.data && lv.data && !readOnly) {
+      const lever = (lv.data.levers || []).find((l) => leverKey(l) === want);
+      setDialog({ mode: 'add', lever });
+      setSearch((p) => { const n = new URLSearchParams(p); n.delete('act_add'); return n; }, { replace: true });
+    }
+  }, [search, actions, cat.data, lv.data, readOnly, setSearch]);
 
   const counts = useMemo(() => countActions(actions || [], today), [actions, today]);
   const filtering = Object.values(filters).some(Boolean);
@@ -228,10 +280,11 @@ export default function ActionsTab({ slug, teamId }) {
       await api.delete(strategyUrl(`/actions/${a.id}`), { params });
       setActions((list) => list.filter((x) => x.id !== a.id));
       addToast('Action deleted', 'success');
+      onChanged?.();
     } catch (err) {
       addToast(`Delete failed: ${formatApiError(err)}`, 'error');
     }
-  }, [confirm, params, addToast]);
+  }, [confirm, params, addToast, onChanged]);
 
   const submitDialog = async (body) => {
     try {
@@ -246,6 +299,7 @@ export default function ActionsTab({ slug, teamId }) {
     addToast(dialog.mode === 'edit' ? 'Action saved' : 'Action added', 'success');
     setDialog(null);
     reload();
+    onChanged?.();
   };
 
   const onEdit = useCallback((a) => setDialog({ mode: 'edit', action: a }), []);
@@ -254,7 +308,8 @@ export default function ActionsTab({ slug, teamId }) {
 
   const renderList = (items) => (view === 'table' ? (
     <ActionTable actions={items} today={today} onPatch={patchAction} onEdit={onEdit} onDelete={deleteAction}
-      readOnly={readOnly} />
+      readOnly={readOnly}
+      from={{ to: `/strategy/${enc(slug)}?tab=actions`, label: categoryName || 'the category' }} />
   ) : (
     <ActionTimeline actions={items} win={win} today={today} onEdit={onEdit} onDelete={deleteAction}
       readOnly={readOnly} />
@@ -293,9 +348,9 @@ export default function ActionsTab({ slug, teamId }) {
           {assignees.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           {hasUnassigned && <option value={NONE}>Unassigned</option>}
         </select>
-        <select className="ix-select" aria-label="Gemstone category" value={filters.gem}
+        <select className="ix-select" aria-label="Lever family" value={filters.gem}
           onChange={(e) => setFilters((f) => ({ ...f, gem: e.target.value }))}>
-          <option value="">Gemstone: all</option>
+          <option value="">Lever family: all</option>
           {GEMSTONES.map((g) => <option key={g.code} value={g.code}>{g.name}</option>)}
           {hasUnlinked && <option value={NONE}>Not linked</option>}
         </select>
@@ -305,6 +360,10 @@ export default function ActionsTab({ slug, teamId }) {
           </button>
         )}
         <span className="ix-spacer" />
+        <Link className="ca-btn ca-btn-ghost ca-btn-sm" to={`/strategy/${enc(slug)}/plan`}
+          title="The one-page plan: spend, savings potential, objectives, approved levers and actions, to print or save as PDF">
+          Export plan
+        </Link>
         {!readOnly && (
           <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => setDialog({ mode: 'add' })}
             disabled={!actions || !cat.data}>
@@ -322,7 +381,7 @@ export default function ActionsTab({ slug, teamId }) {
           title="No actions yet"
           body={readOnly
             ? 'Actions turn opportunities into work: an owner, dates and progress. Start the strategy to add them.'
-            : 'Actions turn opportunities into work: an owner, dates and progress. Add one here, or from an opportunity on the Opportunities tab.'}
+            : 'Actions turn opportunities into work: an owner, dates, progress and the product or supplier concerned. Add one here, or from an opportunity on the Opportunities tab.'}
           action={readOnly ? null : (
             <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => setDialog({ mode: 'add' })}>+ Add action</button>
           )}
@@ -387,7 +446,9 @@ export default function ActionsTab({ slug, teamId }) {
           <ActionForm
             levers={lv.data?.levers || []}
             members={members}
+            lines={cat.data?.lines_bought || []}
             initial={dialog.mode === 'edit' ? dialog.action : undefined}
+            fixedLever={dialog.mode === 'add' ? dialog.lever : undefined}
             submitLabel={dialog.mode === 'edit' ? 'Save changes' : 'Add action'}
             onCancel={() => setDialog(null)}
             onSubmit={submitDialog}

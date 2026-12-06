@@ -9,13 +9,12 @@ Deliberately reuses existing computation so alerts never diverge from the app.
 import uuid
 
 import httpx
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models.alerts import AlertSubscription, AlertEvent
 from app.models.cost_model import CostModel
-from app.models.index_data import CommodityIndex, IndexValue
+from app.models.index_data import CommodityIndex
 from app.models.price_data import ActualPrice
 from app.models.team import Team
 from app.models.user import User
@@ -24,34 +23,22 @@ from app.services.thresholds import effective_threshold
 settings = get_settings()
 
 
-def _latest_two_levels(db: Session, commodity_id: int):
-    """The two most recent quarters' index level (avg across regions) for a
-    commodity, newest first: [(year, quarter, level), ...]."""
-    rows = (
-        db.query(IndexValue.year, IndexValue.quarter, func.avg(IndexValue.value))
-        .filter(IndexValue.commodity_id == commodity_id)
-        .group_by(IndexValue.year, IndexValue.quarter)
-        .order_by(IndexValue.year.desc(), IndexValue.quarter.desc())
-        .limit(2)
-        .all()
-    )
-    return [(int(y), int(q), float(v)) for y, q, v in rows]
-
-
 def _index_move_trigger(db, commodity_id, threshold):
-    levels = _latest_two_levels(db, commodity_id)
-    if len(levels) < 2 or not levels[1][2]:
+    # The one "index moved" rule (trigger_radar.index_move). It reads the
+    # monthly store too, so an index kept monthly (every series from Laurent's
+    # records) can now raise this alert; the quarterly store alone never could.
+    from app.services.trigger_radar import index_move
+
+    m = index_move(db, commodity_id)
+    if m is None or not m.crosses(threshold):
         return None
-    (y, q, cur), (_, _, prev) = levels[0], levels[1]
-    move = (cur - prev) / prev * 100
-    if abs(move) < float(threshold):
-        return None
+    y, q, move = m.to_year, m.to_quarter, m.move_pct
     ci = db.query(CommodityIndex).filter(CommodityIndex.id == commodity_id).first()
     name = ci.name if ci else f"index {commodity_id}"
-    direction = "up" if move > 0 else "down"
+    direction = m.direction
     return {
         "dedup": f"index_move:{commodity_id}:{y}Q{q}:{direction}",
-        "message": f"{name} moved {move:+.1f}% ({direction}) in Q{q} {y} — above your {threshold}% alert.",
+        "message": f"{name} moved {move:+.1f}% ({direction}) in Q{q} {y} — above the {float(threshold):g}% alert threshold.",
         "detail": {"commodity_id": commodity_id, "commodity": name, "move_pct": round(move, 2),
                    "year": y, "quarter": q},
     }
@@ -91,7 +78,7 @@ def _gap_trigger(db, cm, threshold):
         # The quarter named is the should-cost's; the dedup key stays on the
         # invoice's quarter, so a new invoice is a new alert.
         "message": f"{_model_name(cm)} is {abs(gap_pct):.1f}% {direction} should-cost as of Q{sc_q} {sc_y} "
-                   f"— beyond your {threshold}% alert.",
+                   f"— beyond the {float(threshold):g}% alert threshold.",
         "detail": {"cost_model_id": str(cm.id), "product": name, "gap_pct": round(gap_pct, 2),
                    "should_cost": round(sc, 2), "actual": float(latest.price),
                    "year": latest.year, "quarter": latest.quarter},
@@ -199,6 +186,97 @@ def _deliver(db: Session, sub: AlertSubscription, team: Team, message: str) -> b
         return send_alert_email(user.email, message, f"{settings.app_url}")
     except Exception:
         return False
+
+
+def next_step(trigger_type: str, detail: dict | None) -> dict | None:
+    """The one next step for an alert, from what its detail names (journeys
+    build): a gap opens the product home, an index move opens the index page,
+    a radar window opens the radar. `also` is a second, optional step."""
+    d = detail or {}
+    cm = d.get("cost_model_id")
+    if trigger_type == "gap" and cm:
+        above = (d.get("gap_pct") or 0) > 0
+        # "Check this rise" lands on the product home's price check (the
+        # FairCheck panel, id="price-check"), not on the top of the page.
+        return {
+            "label": "Analyse price change" if above else "Product page",
+            "to": f"/portfolio/{cm}#price-check" if above else f"/portfolio/{cm}",
+            "also": {"label": "Negotiation brief", "to": f"/negotiate/{cm}"} if above else None,
+        }
+    if trigger_type == "buy_window" and cm:
+        return {"label": "Product page", "to": f"/portfolio/{cm}", "also": None}
+    if trigger_type == "index_move" and d.get("commodity_id"):
+        region = f"?region={d['region']}" if d.get("region") else ""
+        return {"label": "Index page", "to": f"/indexes/{d['commodity_id']}{region}",
+                "also": None}
+    if trigger_type == "negotiation_window":
+        return {"label": "Radar", "to": "/monitor#radar", "also": None}
+    return None
+
+
+def preview_team_alerts(db: Session, team_id: uuid.UUID) -> list[dict]:
+    """What the team's default line catches right now, without writing or
+    sending anything (journeys build). Uses the same trigger functions the
+    nightly run uses, at the team threshold, portfolio-wide: gaps on every
+    cost model, moves on every index in the team's formulas, and open radar
+    windows. So the Alerts page is useful before anyone subscribes, and on a
+    server where alerts are not delivered at all."""
+    from app.models.radar import NegotiationWindow
+
+    thr = effective_threshold(db, team_id).value
+    out: list[dict] = []
+    models = db.query(CostModel).filter(CostModel.team_id == team_id).all()
+    if not models:
+        return out
+    for cm in models:
+        # One "needs an answer" rule (routers.portfolio.needs_answer): a line
+        # whose negotiation is Agreed has its answer, so it is not a price gap
+        # to act on today. The nightly run (_triggers_for_subscription) is
+        # left as it is: a subscription is the person's own choice.
+        if (cm.negotiation_state or "none") == "agreed":
+            continue
+        t = _gap_trigger(db, cm, thr)
+        if t:
+            out.append({"trigger_type": "gap", **t})
+    # Index moves as the J1 home lists them: the one "index moved" rule
+    # (trigger_radar.index_move) for each index in the region our lines buy
+    # in, with the money effect on our lines. The threshold test is the rule's
+    # own (IndexMove.crosses), on the unrounded move.
+    from app.services.journey_home_price import index_moves_now
+    from app.services.trigger_radar import move_crosses
+    for m in index_moves_now(db, team_id):
+        move = m.get("move_pct")
+        if not move_crosses(m.get("move_pct_exact", move), thr):
+            continue
+        eff = m.get("effect_per_year") or 0
+        sign = "+" if eff > 0 else "−"
+        out.append({
+            "trigger_type": "index_move",
+            "message": (f"{m['name']} moved {move:+.1f}% from {m['from_quarter']} to {m['to_quarter']} "
+                        f"— beyond the {thr:g}% threshold. Effect on should-cost: about "
+                        f"{sign}€{abs(eff):,.0f} a year across {m['line_count']} supply lines."),
+            "detail": {"commodity_id": m["commodity_id"], "commodity": m["name"], "move_pct": move,
+                       "region": m["region"], "effect_per_year": eff, "line_count": m["line_count"]},
+        })
+    for win in (
+        db.query(NegotiationWindow)
+        .filter(NegotiationWindow.team_id == team_id, NegotiationWindow.state == "open")
+        .all()
+    ):
+        out.append({"trigger_type": "negotiation_window", "dedup": f"negotiation_window:{win.id}",
+                    "message": win.headline,
+                    "detail": {"window_id": str(win.id), "driver": win.driver,
+                               "closes_on": win.closes_on.isoformat() if win.closes_on else None}})
+    # Biggest first: gaps by size, then index moves by size.
+    def _size(t):
+        d = t.get("detail") or {}
+        return abs(d.get("gap_pct") or d.get("move_pct") or 0)
+    order = {"gap": 0, "negotiation_window": 1, "index_move": 2}
+    out.sort(key=lambda t: (order.get(t["trigger_type"], 9), -_size(t)))
+    for t in out:
+        t["next_step"] = next_step(t["trigger_type"], t.get("detail"))
+        t.pop("dedup", None)
+    return out
 
 
 def evaluate_team_alerts(db: Session, team_id: uuid.UUID) -> list[AlertEvent]:

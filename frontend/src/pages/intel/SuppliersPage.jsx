@@ -127,13 +127,13 @@ export default function SuppliersPage() {
       <FilterSidebar
         search={qInput}
         onSearch={setQInput}
-        searchPlaceholder="Search suppliers…"
-        searchLabel="Search suppliers by name or alias"
+        searchPlaceholder="Search producers…"
+        searchLabel="Search producers by name or alias"
         activeCount={activeCount}
         onClear={clearSearchAndFilters}
-        ariaLabel="Supplier filters"
+        ariaLabel="Producer filters"
       >
-        <SidebarItem label="All suppliers" active={activeCount === 0}
+        <SidebarItem label="All producers" active={activeCount === 0}
           onClick={clearSearchAndFilters} />
         <SidebarDivider />
         <FilterGroup title="Product family" options={familyOptions}
@@ -166,7 +166,7 @@ export default function SuppliersPage() {
       </FilterSidebar>
 
       <main className="ix-catalogue-main">
-        <PageHeader title="Suppliers" meta={meta} />
+        <PageHeader title="Producers" meta={meta} />
 
         {chips.length > 0 && (
           <div className="ixs-active" aria-label="Active filters">
@@ -194,7 +194,7 @@ export default function SuppliersPage() {
 
         {data && items.length === 0 && (
           <EmptyState
-            title="No suppliers match these filters"
+            title="No producers match these filters"
             body="Try fewer filters, or a shorter search."
             action={activeCount > 0 && (
               <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={clearSearchAndFilters}>

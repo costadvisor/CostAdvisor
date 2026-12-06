@@ -1,6 +1,11 @@
 """Scrum 25 — intra-team collaboration: notes + negotiation flag on a cost model.
 
-Mounted at /api/cost-models. Reads require `costing.view` (any team member),
+Mounted at /api/cost-models. Consolidation (C9) adds the one thread of a line:
+GET /{id}/thread reads status changes, claims, notes, the outcome and the
+linked Strategy actions in date order (services/product_home.thread); every
+add goes through the endpoint that already owns it.
+
+Reads require `costing.view` (any team member),
 note creation is open to any member (view), while the negotiation flag and
 deleting another member's note require `costing.edit`. @mentions (`@email`) in a
 note body email the mentioned teammate. All mutations are audit-logged.
@@ -42,6 +47,36 @@ def _author_names(db: Session, notes: list[CostModelNote]) -> dict:
         return {}
     rows = db.query(User.id, User.display_name, User.email).filter(User.id.in_(ids)).all()
     return {r[0]: (r[1] or r[2]) for r in rows}
+
+
+@router.get("/{cost_model_id}/thread")
+def get_thread(
+    cost_model_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The story of one product line, oldest first: status changes, the
+    supplier's claims, team notes, the recorded outcome and the Strategy
+    actions that name the line, with what this person may add."""
+    from sqlalchemy.orm import joinedload, selectinload
+    from app.models.cost_model import FormulaVersion
+    from app.services import product_home
+    from app.services.data_resolver import index_lookup_cache
+
+    cm = (
+        db.query(CostModel)
+        .options(
+            selectinload(CostModel.formula_versions).selectinload(FormulaVersion.components),
+            joinedload(CostModel.product),
+        )
+        .filter(CostModel.id == cost_model_id)
+        .first()
+    )
+    if not cm:
+        raise HTTPException(status_code=404, detail="Cost model not found")
+    require_permission(db, current_user, cm.team_id, "costing.view")
+    with index_lookup_cache():
+        return product_home.thread(db, current_user, cm)
 
 
 @router.get("/{cost_model_id}/notes", response_model=list[NoteOut])

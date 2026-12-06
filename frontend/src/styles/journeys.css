@@ -1,0 +1,200 @@
+/* Journeys build (Nov 2026): the top bar, All tools, customise, variants dock.
+ * Uses the theme tokens from styles.css so every theme (default, light, amber,
+ * staminachem) works without extra rules. */
+
+/* ── Top bar ─────────────────────────────────────────────────────────────── */
+.jn-bar { position: sticky; top: 0; z-index: 100; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+.jn-row { display: flex; align-items: center; gap: 6px; padding: 0 22px; height: 58px; min-width: 0; }
+.jn-logo { display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--accent); font-family: var(--font-display); font-weight: 800; font-size: 15px; letter-spacing: -0.015em; padding-right: 14px; margin-right: 4px; border-right: 1px solid var(--border); flex-shrink: 0; }
+.jn-logo-word span { color: var(--text); font-weight: 500; }
+
+.jn-journey { position: relative; flex-shrink: 0; }
+.jn-journey-btn { display: flex; align-items: center; gap: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px 6px 10px; color: var(--text); font: 600 11px/1 var(--font-body); letter-spacing: .3px; cursor: pointer; }
+.jn-journey-btn:hover { border-color: var(--jc, var(--accent)); }
+.jn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--jc, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--jc, var(--accent)) 22%, transparent); flex-shrink: 0; }
+.jn-caret { color: var(--muted); font-size: 9px; }
+
+.jn-journey-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The tabs take the space between the journey switch and the right-hand
+ * buttons (flex-basis 0, so the width is the room left, not the content).
+ * JourneyNav measures a hidden copy of the full row (.jn-measure) and moves
+ * the tabs that do not fit under More ▾; overflow:hidden is only a backstop. */
+.jn-tabs-wrap { position: relative; display: flex; align-items: stretch; height: 100%; flex: 1 1 0; min-width: 0; margin-left: 6px; }
+.jn-tabs { display: flex; align-items: stretch; height: 100%; min-width: 0; overflow: hidden; flex: 0 1 auto; }
+.jn-tab { display: flex; align-items: center; padding: 0 13px; font-size: 11px; font-weight: 500; letter-spacing: .7px; text-transform: uppercase; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; transition: color .15s, border-color .15s; }
+.jn-tab:hover { color: var(--text-secondary); }
+.jn-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.jn-more { position: relative; display: flex; align-items: stretch; flex-shrink: 0; }
+.jn-more-btn { gap: 5px; background: none; border: 0; border-bottom: 2px solid transparent; font-family: inherit; cursor: pointer; }
+.jn-more-btn[aria-expanded="true"] { color: var(--text); }
+.jn-more-pop { left: 0; top: calc(100% + 1px); }
+.jn-measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.jn-measure-row { display: flex; width: max-content; }
+@media (max-width: 1440px) { .jn-tab { padding: 0 10px; } }
+/* Eight main tabs (one menu for every journey) must fit at 1280px: tighter tabs,
+   a shorter journey chip and an icon-only All tools button. */
+@media (max-width: 1340px) {
+  .jn-tab { padding: 0 8px; letter-spacing: .4px; }
+  .jn-journey-name { max-width: 140px; }
+  .jn-tools-btn .jn-tools-label { display: none; }
+}
+
+.jn-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.jn-tools-btn { display: flex; align-items: center; gap: 7px; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px; color: var(--text-secondary); font: 600 11px/1 var(--font-body); cursor: pointer; }
+.jn-tools-btn:hover, .jn-tools-btn.on { border-color: var(--accent); color: var(--accent); }
+.jn-grid { font-size: 13px; }
+.jn-account { position: relative; }
+.jn-avatar { position: relative; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font: 700 12px/1 var(--font-mono); cursor: pointer; display: grid; place-items: center; padding: 0; }
+.jn-avatar img { width: 30px; height: 30px; border-radius: 50%; }
+.jn-badge { position: absolute; top: -4px; right: -6px; background: var(--accent2); color: #fff; border-radius: 999px; font-size: 9px; font-weight: 700; min-width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
+.jn-burger { display: none; background: transparent; border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 16px; padding: 4px 10px; cursor: pointer; }
+
+/* Popovers */
+.jn-pop { position: absolute; top: calc(100% + 8px); z-index: 120; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.35); padding: 8px; min-width: 240px; }
+.jn-journey-pop { left: 0; width: 340px; }
+.jn-account-pop { right: 0; }
+.jn-pop-label { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); padding: 8px 10px 6px; }
+.jn-pop-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+.jn-pop-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text-secondary); text-decoration: none; font: 500 12px/1.3 var(--font-body); padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.jn-pop-item:hover { background: var(--surface2); color: var(--text); }
+.jn-pop-item.on { color: var(--accent); }
+.jn-pop-note { margin: 6px 10px 2px; font-size: 10.5px; line-height: 1.5; color: var(--accent3); }
+.jn-journey-opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 10px; padding: 10px; cursor: pointer; color: var(--text); }
+.jn-journey-opt .jn-dot { margin-top: 4px; }
+.jn-journey-opt:hover { background: var(--surface2); }
+.jn-journey-opt.on { border-color: color-mix(in srgb, var(--jc) 45%, transparent); background: color-mix(in srgb, var(--jc) 7%, transparent); }
+.jn-opt-title { display: block; font: 700 13px/1.2 var(--font-display); }
+.jn-opt-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.jn-who { padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.jn-who-name { font-weight: 600; font-size: 12.5px; }
+.jn-who-mail { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* ── All tools ───────────────────────────────────────────────────────────── */
+.jt-panel { border-top: 1px solid var(--border); background: var(--surface); padding: 18px 22px 22px; max-height: calc(100vh - 70px); overflow: auto; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+.jt-panel.compact { box-shadow: none; padding: 12px 16px; }
+.jt-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.jt-search { max-width: 340px; }
+.jt-hint { font-size: 11px; color: var(--muted); }
+.jt-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 22px; }
+.jt-panel.compact .jt-grid { grid-template-columns: 1fr; }
+.jt-group-title { font: 700 13px/1 var(--font-display); color: var(--text); margin-bottom: 4px; }
+.jt-group-hint { font-size: 10.5px; color: var(--muted); margin-bottom: 10px; line-height: 1.4; }
+.jt-item { display: flex; align-items: flex-start; gap: 6px; border-radius: 9px; }
+.jt-item:hover { background: var(--surface2); }
+.jt-link { flex: 1; display: block; padding: 7px 8px; text-decoration: none; color: inherit; min-width: 0; }
+.jt-label { display: block; font-size: 12px; font-weight: 600; color: var(--text); }
+.jt-desc { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
+.jt-pin { background: none; border: 0; color: var(--muted); font-size: 14px; padding: 7px 8px; cursor: pointer; }
+.jt-pin.on { color: var(--accent3); }
+.jt-staff .jt-group-title::after { content: ' · staff only'; font: 500 10px var(--font-body); color: var(--accent3); }
+.jt-none { color: var(--muted); font-size: 12px; }
+.jt-locked { cursor: not-allowed; }
+.jt-locked:hover { background: none; }
+.jt-locked .jt-label { color: var(--muted); }
+.jt-locked .jt-desc { opacity: .7; }
+.jt-lock { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 9.5px; font-weight: 600; color: var(--accent3); vertical-align: 1px; }
+
+/* ── Customise ───────────────────────────────────────────────────────────── */
+.jc-note { font-size: 12px; color: var(--text-secondary); line-height: 1.6; margin: 0 0 14px; }
+.jc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.jc-head { font-size: 10px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.jc-list { list-style: none; margin: 0; padding: 0; }
+.jc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 12px; }
+.jc-fixed { border-style: dashed; color: var(--muted); min-height: 38px; }
+.jc-fixed-note { font-size: 10.5px; color: var(--muted); }
+.jc-actions { display: flex; gap: 4px; }
+.jc-empty { font-size: 11px; color: var(--muted); }
+.jc-avail { max-height: 320px; overflow: auto; }
+.jc-avail-title { font-size: 11px; font-weight: 700; color: var(--text-secondary); margin: 6px 0 4px; }
+.jc-add { display: block; background: none; border: 0; color: var(--accent); font: 500 11.5px var(--font-body); padding: 4px 0; cursor: pointer; text-align: left; }
+.jc-foot { align-items: center; gap: 8px; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--surface); }
+@media (max-width: 600px) { .jc-cols { grid-template-columns: 1fr; } .jc-avail { max-height: none; } }
+
+/* ── Design versions dock ────────────────────────────────────────────────── */
+/* A round button in the top bar, beside the theme switch (it used to float in
+ * the bottom-right corner and covered footers, toasts and cards). Its panel
+ * drops down from the bar, over the page only while it is open. */
+.jv-dock { position: relative; display: flex; align-items: center; }
+.jv-dock-btn { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; background: transparent; border: 1px dashed var(--accent3); color: var(--accent3); border-radius: 50%; font: 600 11px/1 var(--font-body); cursor: pointer; }
+.jv-dock-btn:hover, .jv-dock.open .jv-dock-btn { background: color-mix(in srgb, var(--accent3) 10%, transparent); }
+.jv-dock-icon { font-size: 15px; line-height: 1; }
+.jv-dock-count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent3); color: var(--bg); font-size: 9.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.jv-dock-btn:focus-visible { outline: 2px solid var(--accent3); outline-offset: 2px; }
+.jv-dock-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 300; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; width: 320px; max-width: calc(100vw - 28px); box-shadow: var(--shadow-popover); }
+.jv-dock-title { color: var(--text); font-weight: 700; }
+.jv-dock-note { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 0 0 10px; }
+.jv-dock-row { margin-bottom: 10px; }
+.jv-dock-area { font-size: 11.5px; font-weight: 700; margin-bottom: 6px; }
+.jv-dock-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.jv-chip { background: var(--surface2); border: 1px solid var(--border); color: var(--text-secondary); border-radius: 999px; padding: 5px 10px; font: 600 10.5px/1 var(--font-body); cursor: pointer; }
+.jv-chip.on { border-color: var(--accent3); color: var(--accent3); }
+
+/* ── Phone and narrow screens ────────────────────────────────────────────── */
+.jn-mobile { display: none; }
+/* Below ~1500px the team switch keeps only its dot (a round button like the
+ * theme switch); the name shows on hover and in its menu. */
+@media (max-width: 1500px) {
+  .jn-team .ca-team-name, .jn-team .ca-team-caret { display: none; }
+  .jn-team .ca-team-btn { width: 32px; height: 32px; justify-content: center; padding: 0 !important; }
+}
+@media (max-width: 960px) {
+  .jn-tabs-wrap, .jn-tools, .jn-account, .jn-team { display: none; }
+  .jn-burger { display: block; }
+  .jn-row { padding: 0 16px; }
+  /* The journey name stays (truncated) so a phone still says which view it is. */
+  .jn-journey { flex-shrink: 1; min-width: 0; }
+  .jn-journey-btn { max-width: 100%; }
+  .jn-mobile { display: block; border-top: 1px solid var(--border); max-height: calc(100vh - 58px); overflow: auto; background: var(--surface); }
+  .jn-mobile-sec { padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .jt-grid { grid-template-columns: 1fr 1fr; }
+}
+/* The phone menu opens under the bar: the dock's panel stays out of its way. */
+body:has(.jn-mobile) .jv-dock-panel { display: none; }
+.jn-mobile-who { display: flex; flex-direction: column; gap: 2px; padding: 2px 10px 8px; }
+.jn-mobile-team { padding: 4px 0 6px; font-size: 12px; color: var(--text-secondary); }
+.jn-mobile-team .jn-pop-label { display: inline; padding: 0 6px 0 10px; }
+.jn-team-opt { display: flex; align-items: flex-start; gap: 10px; }
+.jn-team-dot { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; border: 1px solid var(--border-light, var(--border)); flex-shrink: 0; }
+.jn-team-opt.on { color: var(--accent); }
+.jn-team-opt.on .jn-team-dot { background: var(--accent); border-color: var(--accent); }
+.jn-team-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jn-team-tag { font-size: 10.5px; color: var(--muted); }
+.jn-mobile-links { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.jn-mobile-links .jn-pop-item { width: auto; }
+@media (max-width: 560px) {
+  .jt-grid { grid-template-columns: 1fr; }
+  .jn-logo-word { display: none; }
+  .jn-logo { padding-right: 10px; }
+  /* Phone: the dock's panel spans the screen under the bar. */
+  .jv-dock { position: static; }
+  .jv-dock-panel { position: fixed; top: calc(var(--nav-h, 58px) + 6px); left: 12px; right: 12px; width: auto; max-width: none; }
+}
+
+/* ── Welcome: what brings you here? ──────────────────────────────────────── */
+.jw-page { max-width: 1160px; padding-top: 56px; }
+.jw-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+.jw-title { font: 800 40px/1.08 var(--font-display); letter-spacing: -0.8px; margin: 0 0 12px; }
+.jw-sub { font-size: 13px; color: var(--text-secondary); line-height: 1.7; max-width: 70ch; margin: 0 0 34px; }
+.jw-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.jw-card { position: relative; display: flex; flex-direction: column; gap: 12px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px 24px 22px; color: var(--text); cursor: pointer; transition: border-color .15s, transform .15s, box-shadow .15s; overflow: hidden; }
+.jw-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--jc); opacity: .9; }
+.jw-card:hover { border-color: color-mix(in srgb, var(--jc) 60%, var(--border)); transform: translateY(-2px); box-shadow: 0 16px 40px rgba(0,0,0,.3); }
+.jw-card.on { border-color: var(--jc); }
+.jw-quote { font: 700 21px/1.25 var(--font-display); letter-spacing: -0.3px; color: var(--text); }
+.jw-name { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--jc); }
+.jw-who { font-size: 11.5px; color: var(--muted); }
+.jw-promise { font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+.jw-steps { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.jw-step { display: flex; gap: 8px; font-size: 11.5px; color: var(--text-secondary); align-items: baseline; }
+.jw-step b { color: var(--jc); font-weight: 700; min-width: 12px; }
+.jw-cta { margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 700; color: var(--jc); }
+@media (max-width: 900px) { .jw-cards { grid-template-columns: 1fr; } .jw-title { font-size: 30px; } .jw-page { padding-top: 28px; } }
+.jw-cards.jw-four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.jw-four .jw-quote { font-size: 18px; }
+.jw-foot { margin-top: 22px; font-size: 12px; color: var(--muted); }
+@media (max-width: 1180px) { .jw-cards.jw-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .jw-cards.jw-four { grid-template-columns: 1fr; } }
+
+/* Anchored panels (#price-check, #outcome, …) land below the sticky top bar. */
+[id] { scroll-margin-top: 76px; }

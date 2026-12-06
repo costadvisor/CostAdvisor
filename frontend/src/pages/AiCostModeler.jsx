@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
 import { useToast } from '../components/Toast';
+import { Donut, PIE_VARS } from '../components/charts';
 
 // AI cost modeler (Scrum 32).
 //
@@ -19,7 +20,7 @@ import { useToast } from '../components/Toast';
 const CONFIDENCE = {
   high: { label: 'HIGH', color: 'var(--accent)', bg: 'var(--accent-dim)' },
   medium: { label: 'MEDIUM', color: 'var(--accent3)', bg: 'var(--accent3-dim)' },
-  low: { label: 'LOW — CHECK THIS', color: 'var(--accent2)', bg: 'var(--accent2-dim)' },
+  low: { label: 'LOW', color: 'var(--accent2)', bg: 'var(--accent2-dim)' },
 };
 
 const SECTORS = ['Surfactants', 'Polymers', 'Agrochemicals', 'Paper & pulp',
@@ -111,7 +112,7 @@ export default function AiCostModeler() {
         })),
       });
       applyDraft(data);
-      addToast(data.blockers.length ? 'Saved — still some things to fix.' : 'Saved. Ready to promote.',
+      addToast(data.blockers.length ? 'Saved. Some lines still need fixing.' : 'Saved. Ready to promote.',
         data.blockers.length ? 'info' : 'success');
     } catch (e) {
       setErr(formatApiError(e) || 'Could not save those changes.');
@@ -131,7 +132,7 @@ export default function AiCostModeler() {
         region: form.region || null,
         currency: form.currency || null,
       });
-      addToast('Saved as a cost model — tagged as an AI estimate.', 'success');
+      addToast('Saved as a cost model, tagged as an AI estimate.', 'success');
       navigate(`/cost-models/${data.cost_model_id}`);
     } catch (e) {
       setErr(formatApiError(e) || 'Could not promote this draft.');
@@ -148,14 +149,14 @@ export default function AiCostModeler() {
     <div className="ca-page ca-fade-in">
       <h1 className="ca-h1">AI cost modeler</h1>
       <p className="ca-subtitle">
-        A first-draft cost structure for a product nobody has decomposed — to be argued with, then saved.
+        A draft cost structure for a product with no formula. Correct it, then save it as a cost model.
       </p>
 
       {err && <div style={{ fontSize: 12, color: 'var(--accent2)', marginBottom: 14 }}>{err}</div>}
 
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div className="ca-card" style={{ flex: '1 1 320px', minWidth: 300 }}>
-          <div className="ca-card-title" style={{ marginBottom: 12 }}>What are you buying?</div>
+          <div className="ca-card-title" style={{ marginBottom: 12 }}>Product</div>
 
           <label className="ca-label" htmlFor="ai-name">Product</label>
           <input id="ai-name" className="ca-input" value={form.product_name} onChange={set('product_name')}
@@ -176,7 +177,7 @@ export default function AiCostModeler() {
                      onChange={set('rough_price')} style={{ width: '100%' }} />
             </div>
             <div style={{ flex: 1 }}>
-              <label className="ca-label" htmlFor="ai-cur">Cur</label>
+              <label className="ca-label" htmlFor="ai-cur">Currency</label>
               <input id="ai-cur" className="ca-input" value={form.currency} onChange={set('currency')}
                      style={{ width: '100%' }} />
             </div>
@@ -190,7 +191,7 @@ export default function AiCostModeler() {
           <label className="ca-label" htmlFor="ai-product">Existing product (optional)</label>
           <select id="ai-product" className="ca-select" value={form.product_id} onChange={set('product_id')}
                   style={{ width: '100%', marginBottom: 14 }}>
-            <option value="">Not one of mine yet</option>
+            <option value="">Not in Portfolio</option>
             {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
 
@@ -199,8 +200,7 @@ export default function AiCostModeler() {
             {busy ? 'Estimating…' : 'Suggest a cost structure'}
           </button>
           <p style={{ fontSize: 10, color: 'var(--muted)', marginTop: 10 }}>
-            If the model is unreachable you will be told so rather than handed an empty draft — an estimate
-            that found nothing and an estimate that never ran are different things.
+            If the AI model cannot be reached, the page says so; it never returns an empty draft.
           </p>
         </div>
 
@@ -209,7 +209,7 @@ export default function AiCostModeler() {
             <div className="ca-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
               <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>No estimate yet</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Fill in what you know and ask for a draft. You will get a breakdown to correct, not an answer.
+                The draft is a breakdown to correct before it is saved.
               </div>
             </div>
           ) : (
@@ -217,7 +217,7 @@ export default function AiCostModeler() {
               <div className="ca-card" style={{ marginBottom: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
                   <span className="ca-badge" style={{ background: 'var(--accent2-dim)', color: 'var(--accent2)', fontWeight: 600 }}>
-                    AI estimate — not measured
+                    AI estimate, not measured
                   </span>
                   {draft.model && <span className="ca-tag">{draft.model}</span>}
                   {draft.status !== 'ai_draft' && (
@@ -232,17 +232,26 @@ export default function AiCostModeler() {
               </div>
 
               <div className="ca-card" style={{ marginBottom: 16 }}>
-                <div className="ca-card-title" style={{ marginBottom: 12 }}>
-                  Suggested breakdown — correct it before saving
-                </div>
-                <div className="ca-scroll-x">
+                <div className="ca-card-title" style={{ marginBottom: 12 }}>Suggested breakdown</div>
+                {/* The split first, the editable lines under it (its legend). */}
+                {lines.some(l => Number(l.weight_pct) > 0) && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
+                    <Donut size={132} ariaLabel="Suggested cost line weights"
+                      segments={lines.map((l, i) => ({ label: l.label || `Line ${i + 1}`, value: Math.max(0, Number(l.weight_pct) || 0), color: PIE_VARS[i % PIE_VARS.length] }))}
+                      center={`${total.toFixed(0)}%`} centerLabel="total" />
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      {lines.length} line{lines.length === 1 ? '' : 's'} · {lines.filter(l => l.component_type === 'index').length} on an index
+                    </div>
+                  </div>
+                )}
+                <div className="ca-scroll-x ca-scroll-x--full">
                   <table className="ca-table">
                     <caption className="ca-sr-only">
                       Suggested components with editable weights and index bindings.
                     </caption>
                     <thead>
                       <tr>
-                        <th scope="col">Component</th>
+                        <th scope="col">Cost line</th>
                         <th scope="col">Index</th>
                         <th scope="col" style={{ textAlign: 'right' }}>Weight</th>
                         <th scope="col">Confidence</th>
@@ -256,9 +265,12 @@ export default function AiCostModeler() {
                         return (
                           <tr key={i}>
                             <td>
-                              <input className="ca-input" value={l.label} aria-label={`Label for line ${i + 1}`}
-                                     onChange={e => updateLine(i, { label: e.target.value })}
-                                     style={{ width: '100%', minWidth: 120 }} />
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span aria-hidden style={{ flex: 'none', width: 8, height: 8, borderRadius: 2, background: PIE_VARS[i % PIE_VARS.length] }} />
+                                <input className="ca-input" value={l.label} aria-label={`Label for line ${i + 1}`}
+                                       onChange={e => updateLine(i, { label: e.target.value })}
+                                       style={{ width: '100%', minWidth: 120 }} />
+                              </div>
                               {l.rationale && (
                                 <div style={{ fontSize: 10, color: 'var(--muted)', maxWidth: 320, marginTop: 2 }}>
                                   {l.rationale}
@@ -280,7 +292,7 @@ export default function AiCostModeler() {
                                          borderColor: unbound ? 'var(--accent2)' : undefined }}
                               >
                                 <option value="fixed">Fixed line (no index)</option>
-                                <option value="" disabled>— pick an index —</option>
+                                <option value="" disabled>Choose an index</option>
                                 {commodities.map(ci => (
                                   <option key={ci.id} value={ci.id}>{ci.name}</option>
                                 ))}
@@ -288,8 +300,8 @@ export default function AiCostModeler() {
                               {unbound && (
                                 <div style={{ fontSize: 10, color: 'var(--accent2)', marginTop: 2 }}>
                                   {l.suggested_index
-                                    ? `Suggested "${l.suggested_index}" — not one we track`
-                                    : 'Pick an index or make it a fixed line'}
+                                    ? `Suggested "${l.suggested_index}": not an index in the app`
+                                    : 'Choose an index or make it a fixed line'}
                                 </div>
                               )}
                             </td>
@@ -323,14 +335,14 @@ export default function AiCostModeler() {
                           {total.toFixed(1)}%
                         </td>
                         <td colSpan={2} style={{ fontSize: 10, color: 'var(--muted)' }}>
-                          must close at 100%
+                          100% required
                         </td>
                       </tr>
                     </tfoot>
                   </table>
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                  <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={addLine}>+ Component</button>
+                  <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={addLine}>+ Cost line</button>
                   <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={saveLines}
                           disabled={busy || !dirty}>
                     Save changes
@@ -339,16 +351,15 @@ export default function AiCostModeler() {
               </div>
 
               <div className="ca-card">
-                <div className="ca-card-title" style={{ marginBottom: 8 }}>Save as a real formula</div>
+                <div className="ca-card-title" style={{ marginBottom: 8 }}>Save as a cost model</div>
                 {draft.blockers.length > 0 ? (
                   <ul style={{ margin: '0 0 12px 16px', fontSize: 11, color: 'var(--accent2)' }}>
                     {draft.blockers.map((b, i) => <li key={i}>{b}</li>)}
                   </ul>
                 ) : (
                   <p style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 12 }}>
-                    The formula is saved tagged as an AI estimate, so every should-cost built on it keeps the
-                    caveat until somebody signs it off. Margin is a line in this recipe, so no separate margin
-                    is applied on top.
+                    Saved tagged as an AI estimate: every should-cost built on it carries the caveat until it is
+                    signed off. Margin is one of the lines, so no separate margin is added.
                   </p>
                 )}
                 {!promoteFor ? (
@@ -394,7 +405,7 @@ export default function AiCostModeler() {
                     </div>
                     <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={promote}
                             disabled={busy || !promoteFor.product_id || !promoteFor.base_price}>
-                      {busy ? 'Saving…' : 'Create it'}
+                      {busy ? 'Saving…' : 'Create cost model'}
                     </button>
                     <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setPromoteFor(null)}>
                       Cancel
@@ -403,7 +414,7 @@ export default function AiCostModeler() {
                 )}
                 {dirty && (
                   <div style={{ fontSize: 11, color: 'var(--accent3)', marginTop: 10 }}>
-                    Save your changes first — the draft on the server is what gets promoted.
+                    Save changes before promoting: the saved draft is what is promoted.
                   </div>
                 )}
               </div>

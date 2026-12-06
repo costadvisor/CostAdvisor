@@ -9,10 +9,15 @@ import AnalysisDemand from '../AnalysisDemand';
 import ReportCaveat from '../../../components/intel/report/ReportCaveat';
 import { wrapTables } from '../../../components/intel/report/reportUtil';
 import '../../../styles/report.css';
+import '../../../styles/j-category.css';
 
 /* Strategic Analysis: the playbook's delivered market report, cut into the
  * mockup's panels. Report HTML (sanitised server-side) renders inside
  * `.report-wrap`; the caveat banner and every piece of app UI stay outside.
+ *
+ * Restore round (R1): the staging layout — sections open, "How it works"
+ * folded, the contents and demand rail beside them. The report reads in the
+ * app's light theme (j-category.css, .jcat-analysis).
  * Data: GET /api/strategy/categories/{slug}/analysis?team_id=. */
 
 const PANELS = {
@@ -375,25 +380,27 @@ export default function AnalysisTab({ slug, teamId, category }) {
 
   if (!data.available || !order.length) {
     return (
-      <div className="ix-two-col">
-        <div className="ix-col">
-          <EmptyState
-            title="No market report for this category yet"
-            body={`${data.name} has a playbook but no delivered market report, so there is no market analysis to show. The playbook's objectives and opportunities are under Opportunities.`}
-          />
-          {kraljic && (
-            <Panel title="Kraljic positioning" caption="From the playbook" className="st-sheet">
-              <KraljicBody panel={null} kraljic={kraljic} />
-            </Panel>
-          )}
+      <div className="st-analysis jcat-analysis">
+        <div className="ix-two-col">
+          <div className="ix-col">
+            <EmptyState
+              title="No market report for this category yet"
+              body={`${data.name} has a playbook but no delivered market report. The playbook's objectives and opportunities are under Opportunities.`}
+            />
+            {kraljic && (
+              <Panel title="Kraljic positioning" caption="From the playbook" className="st-sheet">
+                <KraljicBody panel={null} kraljic={kraljic} />
+              </Panel>
+            )}
+          </div>
+          {rail}
         </div>
-        {rail}
       </div>
     );
   }
 
   return (
-    <div className="st-analysis">
+    <div className="st-analysis jcat-analysis">
       <Caveat caveat={data.caveat} />
       <div className="ix-two-col">
         <div className="ix-col">

@@ -64,7 +64,7 @@ VIEW, EDIT = "strategy.view", "strategy.edit"
 SCORE_FIELDS = ("applies", "ease", "savings_score", "savings_value", "status", "notes")
 CUSTOM_FIELDS = ("title", "guidance", "applies", "ease", "savings_score", "savings_value",
                  "status", "notes", "objectives")
-ACTION_FIELDS = ("title", "description", "lever_id", "custom_lever_id", "assignee_user_id",
+ACTION_FIELDS = ("title", "description", "lever_id", "custom_lever_id", "cost_model_id", "supplier_id", "assignee_user_id",
                  "start_date", "due_date", "status", "pct_complete")
 OBJECTIVE_CODES = {code for code, _n, _d in OBJECTIVES}
 DEFAULT_CUSTOM_STATUS = "Identified"
@@ -298,6 +298,43 @@ def category_spend(slug: str, team_id: uuid.UUID, reporting_currency: str | None
     currency = _currency(db, team_id, reporting_currency)
     pb = _playbook(db, slug)
     return svc.category_spend(svc.TeamContext(db, team_id, currency), pb)
+
+
+@router.get("/categories/{slug}/market")
+def category_market(slug: str, team_id: uuid.UUID, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    """Journeys build ("Where we stand", the Library side): for each product
+    the team buys in this category, the Library product page's own read —
+    the recent should-cost move, cycle position, the content forecast with
+    its vintage and the swing. Numbers only; no licensed text."""
+    from app.services.journey_home_category import _drop_region, _library_reads
+    _require(db, current_user, team_id, VIEW)
+    pb = _playbook(db, slug)
+    ctx = svc.TeamContext(db, team_id)
+    spend = ctx.spend()
+    wanted, by_product = set(), {}
+    for tp in ctx.products_for(slug):
+        if not tp.pid:
+            continue
+        regions = {_drop_region(cm) for cm in tp.cost_models} or {"EU"}
+        for r in sorted(regions):
+            wanted.add((tp.pid, r))
+            by_product.setdefault((tp.pid, r), tp)
+    reads = _library_reads(db, wanted)
+    rows = []
+    for key, read in sorted(reads.items()):
+        tp = by_product[key]
+        yearly = sum(spend[cm.id].value for cm in tp.cost_models if cm.id in spend)
+        move = read.get("move_pct")
+        rows.append({**read, "product": tp.product.name, "product_id": tp.product.id,
+                     "annual_spend": round(yearly, 2),
+                     "effect_per_year": round(yearly * move / 100, 2)
+                     if move is not None and yearly else None})
+    rows.sort(key=lambda r: -r["annual_spend"])
+    return {"playbook_slug": pb.slug, "currency": ctx.currency, "report_slug": pb.report_slug,
+            "lines": [{"name": ln["name"], "product_line_id": ln["product_line_id"]}
+                      for ln in svc.report_lines(db, pb.slug) if ln["published"]],
+            "products": rows}
 
 
 # ── Levers ───────────────────────────────────────────────────────────────────
@@ -537,6 +574,21 @@ def _action(db: Session, team_id: uuid.UUID, action_id: uuid.UUID) -> StrategyAc
     return action
 
 
+def _check_action_about(db: Session, team_id: uuid.UUID, cost_model_id, supplier_id) -> None:
+    """Journeys build: an action may name one of the team's cost models and/or
+    suppliers; anything else is refused."""
+    from app.models.cost_model import CostModel
+    from app.models.supplier import Supplier
+    if cost_model_id is not None:
+        cm = db.get(CostModel, cost_model_id)
+        if cm is None or cm.team_id != team_id:
+            raise HTTPException(status_code=400, detail="That product line is not in this team")
+    if supplier_id is not None:
+        s = db.get(Supplier, supplier_id)
+        if s is None or s.team_id != team_id:
+            raise HTTPException(status_code=400, detail="That supplier is not in this team")
+
+
 @router.get("/categories/{slug}/actions", response_model=ActionsOut)
 def list_actions(slug: str, team_id: uuid.UUID, db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_user)):
@@ -557,9 +609,11 @@ def create_action(slug: str, team_id: uuid.UUID, data: ActionCreate,
     _check_action_links(db, team_id, slug, data.lever_id, data.custom_lever_id)
     _check_member(db, team_id, data.assignee_user_id, "assignee")
     _check_action_values(data.status, data.start_date, data.due_date)
+    _check_action_about(db, team_id, data.cost_model_id, data.supplier_id)
     action = StrategyAction(
         team_id=team_id, playbook_slug=slug, lever_id=data.lever_id,
         custom_lever_id=data.custom_lever_id, title=data.title.strip(),
+        cost_model_id=data.cost_model_id, supplier_id=data.supplier_id,
         description=data.description, assignee_user_id=data.assignee_user_id,
         start_date=data.start_date, due_date=data.due_date, status=data.status,
         pct_complete=data.pct_complete, created_by=current_user.id,
@@ -602,9 +656,12 @@ def update_action(action_id: uuid.UUID, team_id: uuid.UUID, data: ActionUpdate,
     due = data.due_date if "due_date" in fields else action.due_date
     _check_action_values(data.status if "status" in fields else None, start, due)
 
+    _check_action_about(db, team_id,
+                        data.cost_model_id if "cost_model_id" in fields else None,
+                        data.supplier_id if "supplier_id" in fields else None)
     prev = {f: getattr(action, f) for f in ACTION_FIELDS}
     for f in ("title", "description", "assignee_user_id", "start_date", "due_date",
-              "status", "pct_complete"):
+              "status", "pct_complete", "cost_model_id", "supplier_id"):
         if f in fields:
             value = getattr(data, f)
             setattr(action, f, value.strip() if f == "title" else value)

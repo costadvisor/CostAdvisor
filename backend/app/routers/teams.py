@@ -95,6 +95,55 @@ def load_example_data(
     return {"status": "ok"}
 
 
+@router.post("/sample-company")
+def create_sample_company(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Journeys build: "explore with a sample company". Creates a team owned by
+    the caller and fills it with the catalogue-linked demo buyer (Aquaverde: 10
+    catalogue products, 21 supplier lines, 12 quarters of prices and volumes,
+    strategy categories, levers and actions), so every journey opens on real
+    screens instead of a blank page. The self-serve "Load example data" seed is
+    not catalogue-linked, so Strategy stays empty on it.
+
+    One sample team per person (a second call returns the first). The seed's
+    fictional colleagues get per-person addresses on the reserved .example
+    domain, so they can never sign in. Writes run with row security bypassed for
+    the seed only: every row it writes belongs to the new team the caller owns.
+    SECURITY REVIEW before production."""
+    from dataclasses import replace
+    from app.database import bypass_rls_var
+    from app.services import demo_buyer
+
+    tag = current_user.id.hex[:8]
+    name = f"Sample: Aquaverde ({(current_user.display_name or current_user.email).split('@')[0]})"
+    config = replace(
+        demo_buyer.DEFAULT_CONFIG,
+        team_name=name,
+        owner_email=current_user.email,
+        colleagues=tuple(
+            replace(c, email=f"{c.key}.{tag}@aquaverde.example") for c in demo_buyer.COLLEAGUES
+        ),
+        google_id_prefix=f"demo-aquaverde-{tag}-",
+    )
+    token = bypass_rls_var.set(True)
+    try:
+        result = demo_buyer.seed(db, config=config)
+        # Link the sample's suppliers to their Library producers (high-confidence
+        # name matches only), so the sample opens with its supplier pages whole.
+        from app.services.supplier_match import link_team_suppliers
+        link_team_suppliers(db, result.team_id, actor_id=current_user.id, source="sample_company")
+        log_event(db, result.team_id, current_user.id, "create_sample_company", "team", str(result.team_id))
+        db.commit()
+    except demo_buyer.DemoSeedError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
+    finally:
+        bypass_rls_var.reset(token)
+    return {"team_id": str(result.team_id), "team_name": name}
+
+
 @router.get("/{team_id}/onboarding-status")
 def onboarding_status(
     team_id: uuid.UUID,
@@ -135,6 +184,177 @@ def onboarding_status(
         "has_priced_model": has_priced_model,
         "has_actual_price": has_actual_price,
         "has_brief": has_brief,
+        **_journey_progress(db, current_user, team_id, has_brief=has_brief),
+    }
+
+
+def _journey_progress(db: Session, user: User, team_id: uuid.UUID, *, has_brief: bool) -> dict:
+    """Journeys build: the first-week checklist of each journey, read from the
+    team's own data (no stored ticks). `journeys` answers "is this step done?",
+    `targets` names the exact record each step's button opens, so the
+    checklist never sends someone to a list when one row is the answer.
+    Steps with no server trace (opening a page) are ticked in the person's
+    prefs by the checklist itself."""
+    from sqlalchemy import func
+    from app.models.alerts import AlertSubscription
+    from app.models.cost_model import CostModel
+    from app.models.negotiation_prep import SupplierClaim
+    from app.models.price_data import ActualPrice
+    from app.models.product import Product
+    from app.models.strategy import LeverScore, Playbook, PlaybookLever, StrategyAction, StrategyRecord
+
+    # J1 — a supply line (product + supplier) with at least two prices is
+    # what "is this rise fair?" needs; the line to open is the one already
+    # in negotiation, else the one priced most recently.
+    price_counts = dict(
+        db.query(ActualPrice.cost_model_id, func.count(ActualPrice.id))
+        .join(CostModel, CostModel.id == ActualPrice.cost_model_id)
+        .filter(CostModel.team_id == team_id)
+        .group_by(ActualPrice.cost_model_id)
+        .all()
+    )
+    lines = (
+        db.query(CostModel)
+        .filter(CostModel.team_id == team_id, CostModel.supplier_id.isnot(None))
+        .all()
+    )
+    priced = [cm for cm in lines if price_counts.get(cm.id, 0) >= 2]
+    last_price = dict(
+        db.query(ActualPrice.cost_model_id, func.max(ActualPrice.year * 10 + ActualPrice.quarter))
+        .join(CostModel, CostModel.id == ActualPrice.cost_model_id)
+        .filter(CostModel.team_id == team_id)
+        .group_by(ActualPrice.cost_model_id)
+        .all()
+    )
+    pool = priced or lines
+    line = None
+    if pool:
+        line = sorted(pool, key=lambda cm: (
+            cm.negotiation_state != "in_negotiation",
+            -(last_price.get(cm.id) or 0),
+            cm.created_at,
+        ))[0]
+    has_claims = db.query(SupplierClaim.id).filter(SupplierClaim.team_id == team_id).first() is not None
+    has_outcome = any(cm.negotiation_state == "agreed" for cm in lines)
+    has_alert = (
+        db.query(AlertSubscription.id)
+        .filter(AlertSubscription.team_id == team_id, AlertSubscription.user_id == user.id,
+                AlertSubscription.active.is_(True))
+        .first() is not None
+    )
+
+    # J2 — "mine" is the existing category owner field.
+    mine = (
+        db.query(StrategyRecord.playbook_slug, Playbook.name)
+        .join(Playbook, Playbook.slug == StrategyRecord.playbook_slug)
+        .filter(StrategyRecord.team_id == team_id, StrategyRecord.owner_user_id == user.id)
+        .order_by(StrategyRecord.created_at)
+        .all()
+    )
+    adopted = (
+        db.query(StrategyRecord.playbook_slug, Playbook.name)
+        .join(Playbook, Playbook.slug == StrategyRecord.playbook_slug)
+        .filter(StrategyRecord.team_id == team_id)
+        .order_by(StrategyRecord.created_at)
+        .all()
+    )
+    my_slugs = [s for s, _ in mine]
+    scope = my_slugs or [s for s, _ in adopted]
+    has_lever_choice = bool(scope) and (
+        db.query(LeverScore.id)
+        .join(PlaybookLever, PlaybookLever.id == LeverScore.lever_id)
+        .filter(LeverScore.team_id == team_id,
+                PlaybookLever.playbook_slug.in_(scope),
+                (LeverScore.applies.isnot(None)) | (LeverScore.status.isnot(None)))
+        .first() is not None
+    )
+    has_action = bool(scope) and (
+        db.query(StrategyAction.id)
+        .filter(StrategyAction.team_id == team_id, StrategyAction.playbook_slug.in_(scope))
+        .first() is not None
+    )
+    category = (mine or adopted or [None])[0]
+
+    # J3 — a chemical becomes the team's when a product linked to its
+    # catalogue recipe has a working cost model (a formula version): a
+    # product left behind by a failed "Track it" is not tracked yet.
+    from app.models.cost_model import FormulaVersion
+    from app.models.formula_template import FormulaTemplate
+    linked = (
+        db.query(Product.id, FormulaTemplate.code, FormulaTemplate.name)
+        .join(FormulaTemplate, FormulaTemplate.id == Product.formula_template_id)
+        .filter(Product.team_id == team_id, FormulaTemplate.code.isnot(None))
+        .order_by(Product.created_at)
+        .all()
+    )
+    has_catalogue_product = bool(linked) and (
+        db.query(CostModel.id)
+        .join(FormulaVersion, FormulaVersion.cost_model_id == CostModel.id)
+        .filter(CostModel.team_id == team_id,
+                CostModel.product_id.in_([row[0] for row in linked]))
+        .first() is not None
+    )
+    # The chemical to open: the J1 line's product when it is catalogue-linked
+    # (a platform template's code is its catalogue id), else the first one.
+    chem = next((row for row in linked if line is not None and row[0] == line.product_id), None) \
+        or (linked[0] if linked else None)
+
+    # What this person may do, asked up front so a guided start never lets
+    # someone type a price their role cannot save.
+    from app.services.permissions import has_permission
+
+    def can(*keys: str) -> bool:
+        return all(has_permission(db, user, team_id, k) for k in keys)
+
+    # Buy something new — a supplier added from the Library's producers, and
+    # a quote recorded (Quotes & price lists).
+    from app.models.quote import QuoteRecord
+    from app.models.supplier import Supplier
+    has_library_supplier = (
+        db.query(Supplier.id)
+        .filter(Supplier.team_id == team_id, Supplier.producer_id.isnot(None))
+        .first() is not None
+    )
+    has_quote = db.query(QuoteRecord.id).filter(QuoteRecord.team_id == team_id).first() is not None
+
+    return {
+        "rights": {
+            "add_lines": can("products.edit", "suppliers.edit", "cost_models.edit", "prices.edit"),
+            "add_suppliers": can("suppliers.edit"),
+            "own_categories": can("strategy.edit"),
+        },
+        # One entry per starting profile (constants/journeys.py).
+        "journeys": {
+            "manage_products": {
+                "has_line": bool(lines),
+                "has_two_prices": bool(priced),
+                "has_brief": has_brief,
+                "has_claims": has_claims,
+                "has_outcome": has_outcome,
+                "has_alert": has_alert,
+                "has_catalogue_product": has_catalogue_product,
+            },
+            "buy_new": {
+                "has_catalogue_product": has_catalogue_product,
+                "has_library_supplier": has_library_supplier,
+                "has_quote": has_quote,
+            },
+            "strategic_view": {
+                "owns_category": bool(my_slugs),
+                "has_category": bool(adopted),
+                "has_lever_choice": has_lever_choice,
+                "has_action": has_action,
+            },
+        },
+        "targets": {
+            "line": ({
+                "id": str(line.id),
+                "product": line.product.name if line.product else None,
+                "supplier": line.supplier.name if line.supplier else None,
+            } if line else None),
+            "category": ({"slug": category[0], "name": category[1]} if category else None),
+            "chemical": ({"pid": chem[1], "name": chem[2]} if chem else None),
+        },
     }
 
 

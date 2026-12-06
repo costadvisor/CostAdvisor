@@ -1,0 +1,244 @@
+/* My products, My suppliers, Contracts and Product records
+ * (lists-suppliers package, journeys build Nov 2026). Tokens only. */
+
+/* ── Page head ──────────────────────────────────────────────────────── */
+.jl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.jl-head-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.jl-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+.jl-head-actions .jl-rule { width: 1px; height: 24px; background: var(--border); }
+.jl-lede { font-size: 12px; color: var(--text-secondary); line-height: 1.65; margin: 6px 0 18px; max-width: 760px; }
+.jl-lede b { color: var(--text); font-weight: 600; }
+
+/* ── Summary band ───────────────────────────────────────────────────── */
+.jl-band { display: flex; align-items: center; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 24px; margin-bottom: 14px; }
+.jl-band-val { font: 800 34px/1 var(--font-display); color: var(--text); letter-spacing: -0.02em; }
+.jl-band-lbl { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+.jl-band-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.jl-band-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.jl-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 112px;
+  padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+  font-family: var(--font-body); text-align: left; color: var(--text); }
+button.jl-chip { cursor: pointer; }
+button.jl-chip:hover { border-color: var(--tone, var(--accent)); }
+button.jl-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jl-chip.on { border-color: var(--tone, var(--accent)); background: color-mix(in srgb, var(--tone, var(--accent)) 9%, var(--bg)); }
+.jl-chip-val { font: 700 18px/1 var(--font-display); color: var(--tone, var(--text)); }
+.jl-chip-lbl { font-size: 10px; color: var(--muted); letter-spacing: .3px; }
+
+/* ── Next step callout ──────────────────────────────────────────────── */
+.jl-next { display: flex; align-items: center; justify-content: space-between; gap: 14px 22px; flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--border)); border-left: 4px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 6%, var(--surface)); border-radius: 12px; padding: 14px 18px; margin-bottom: 18px; }
+.jl-next-red { --tone: var(--accent2); }
+.jl-next-blue { --tone: var(--accent4); }
+.jl-next-green { --tone: var(--accent); }
+.jl-next-body { min-width: 0; flex: 1 1 380px; }
+.jl-next-eyebrow { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--tone); margin-bottom: 5px; }
+.jl-next-text { font-size: 12.5px; color: var(--text); line-height: 1.6; }
+.jl-next-text b { font-weight: 700; }
+.jl-next-cta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* "Build my answer": the app's primary button (mint, as ca-btn-primary), so a
+ * next step looks the same on every page. Red stays for the status, not the
+ * action. */
+.jl-btn-answer { background: var(--accent-fill, var(--accent)); color: var(--on-accent); border: 1px solid transparent; }
+.jl-btn-answer:hover { opacity: .88; transform: translateY(-1px); }
+
+/* An Agreed line's recorded outcome, under its status. */
+.jl-outcome { display: block; margin-top: 5px; font-size: 10.5px; line-height: 1.45; color: var(--text-secondary); white-space: normal; max-width: 300px; }
+.jl-outcome b { color: var(--text); font-weight: 600; }
+
+/* ── Filters ────────────────────────────────────────────────────────── */
+.jl-filters { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.jl-filters .ca-input { width: 230px; }
+.jl-filters .ca-select { width: auto; }
+.jl-filters-right { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.jl-filters-lbl { font-size: 10.5px; color: var(--muted); }
+.jl-count { font-size: 11px; color: var(--muted); }
+
+/* ── Tones ──────────────────────────────────────────────────────────── */
+.jl-tone-red { --tone: var(--accent2); }
+.jl-tone-amber { --tone: var(--accent3); }
+.jl-tone-green { --tone: var(--accent); }
+.jl-tone-blue { --tone: var(--accent4); }
+.jl-tone-grey { --tone: var(--muted); }
+.jl-tone-neg { --tone: var(--accent4); }
+
+.jl-pills { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.jl-pill { display: inline-block; white-space: nowrap; font-size: 10px; font-weight: 600; letter-spacing: .3px;
+  padding: 3px 9px; border-radius: 999px; color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 13%, transparent); border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent); }
+
+/* ── Grouped table (design A) ───────────────────────────────────────── */
+.jl-table-card { padding: 0; overflow: hidden; }
+.jl-table-scroll { overflow-x: auto; }
+.jl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.jl-table th { font-size: 9.5px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--muted);
+  text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--surface); }
+.jl-table td { padding: 10px 14px; border-bottom: 1px solid var(--row-divider); vertical-align: middle; }
+.jl-table .r { text-align: right; }
+.jl-table-fixed { table-layout: fixed; min-width: 860px; }
+.jl-table-fixed td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jl-prod-row td { background: var(--surface2); padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.jl-prod-row:not(:first-child) td { border-top: 6px solid var(--surface); }
+.jl-line-row td:first-child { padding-left: 30px; }
+.jl-line-row:hover td { background: var(--neutral-bg-soft); }
+.jl-line-row.is-above td:first-child { box-shadow: inset 3px 0 0 var(--accent2); }
+
+/* Phone: each supplier line of the grouped table stacks into a small card, two
+   figures a row, each under its label, so the money is on screen (it sat
+   off-screen inside a sideways scroll with no hint). The headers stay for
+   screen readers. Scoped to My products' table (ProductsTable.jsx). */
+@media (max-width: 640px) {
+  .jl-table-stack, .jl-table-stack tbody, .jl-table-stack tr { display: block; width: 100%; }
+  .jl-table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .jl-table-stack .jl-prod-row td { display: block; padding: 12px 14px; }
+  .jl-table-stack .jl-prod-row:not(:first-child) td { border-top-width: 6px; }
+  .jl-table-stack .jl-line-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px;
+    padding: 12px 14px 14px 18px; border-bottom: 1px solid var(--row-divider); }
+  .jl-table-stack .jl-line-row td { display: block; padding: 0; border: 0; text-align: left; background: none; }
+  .jl-table-stack .jl-line-row td:first-child { padding-left: 0; box-shadow: none; }
+  .jl-table-stack .jl-line-row.is-above { box-shadow: inset 3px 0 0 var(--accent2); }
+  .jl-table-stack .jl-line-row:hover { background: var(--neutral-bg-soft); }
+  .jl-table-stack .jl-line-who { grid-column: 1 / -1; white-space: normal; }
+  .jl-table-stack .jl-line-act { grid-column: 1 / -1; }
+  .jl-table-stack td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 3px;
+    font: 500 10px/1.3 var(--font-body); color: var(--muted); white-space: normal; }
+  .jl-table-stack .jl-line-note { max-width: none; }
+  .jl-table-stack .jl-gap { align-items: flex-start; }
+}
+
+.jl-prod-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; }
+.jl-prod-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.jl-prod-name { font: 700 14px/1.2 var(--font-display); color: var(--text); }
+.jl-prod-ref { font-size: 10.5px; color: var(--muted); }
+.jl-prod-fam { font-size: 10px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 4px; padding: 1px 7px; }
+.jl-lib-link { font-size: 10.5px; color: var(--accent); text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--accent) 60%, transparent); }
+.jl-lib-link:hover { border-bottom-style: solid; }
+.jl-lib-link:focus-visible, .jl-line-sup:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.jl-lib-none { font-size: 10px; color: var(--muted); }
+.jl-prod-sum { display: flex; align-items: center; gap: 14px; }
+.jl-prod-money { font: 700 13px/1 var(--font-display); color: var(--accent3); }
+.jl-prod-money span { font: 500 10.5px var(--font-body); color: var(--muted); }
+.jl-prod-count { font-size: 10.5px; color: var(--muted); }
+
+.jl-line-who { white-space: nowrap; }
+.jl-line-sup { color: var(--text); font-weight: 600; text-decoration: none; }
+.jl-line-sup:hover { color: var(--accent); }
+.jl-line-dest { margin-left: 8px; font-size: 10.5px; color: var(--muted); }
+.jl-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jl-sc { color: var(--accent); }
+.jl-sub { display: block; font-size: 9.5px; color: var(--muted); margin-top: 2px; }
+.jl-muted { color: var(--muted); }
+.jl-gap { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.jl-gap-abs { font-weight: 600; }
+.jl-gap-pct { font-size: 10px; }
+.jl-gap-red { color: var(--accent2); }
+.jl-gap-amber { color: var(--accent3); }
+.jl-gap-green { color: var(--accent); }
+.jl-money { font-weight: 600; color: var(--text); }
+.jl-money-above { color: var(--accent2); }
+.jl-money-under { color: var(--muted); font-weight: 400; font-size: 11px; }
+.jl-actions { display: inline-flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+.jl-actions .ca-btn { white-space: nowrap; }
+
+/* ── Cards (design B) ───────────────────────────────────────────────── */
+.jl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+.jl-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px 8px; }
+.jl-card.is-above { border-color: color-mix(in srgb, var(--accent2) 45%, var(--border)); }
+.jl-card .jl-prod-head { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.jl-card-empty { font-size: 11.5px; color: var(--muted); margin: 12px 0; }
+.jl-card-line { padding: 12px 0 10px; border-bottom: 1px solid var(--row-divider); }
+.jl-card-line:last-child { border-bottom: 0; }
+.jl-card-line-top { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.jl-card-line-top .jl-line-dest { margin-left: 0; }
+.jl-card-pill { margin-left: auto; }
+.jl-card-line-mid { display: flex; align-items: center; gap: 16px; margin: 10px 0 2px; flex-wrap: wrap; }
+.jl-card-spark { display: flex; flex-direction: column; gap: 4px; }
+.jl-card-nums { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 16px; margin: 0; flex: 1; justify-content: end; }
+.jl-card-nums div { display: flex; flex-direction: column; align-items: flex-end; }
+.jl-card-nums dt { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.jl-card-nums dd { margin: 3px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jl-card-line-cta { display: flex; justify-content: flex-end; }
+
+.jl-spark { display: block; overflow: visible; }
+.jl-spark-sc { stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 3 3; }
+.jl-spark-price { stroke: var(--tone, var(--accent3)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.jl-spark-dot { fill: var(--tone, var(--accent3)); }
+.jl-spark-red { --tone: var(--accent2); }
+.jl-spark-amber { --tone: var(--accent3); }
+.jl-spark-green { --tone: var(--accent); }
+.jl-spark-blue { --tone: var(--accent4); }
+.jl-spark-grey { --tone: var(--text-secondary); }
+.jl-spark-none { font-size: 10px; color: var(--muted); display: inline-block; min-width: 132px; }
+.jl-spark-key { font-size: 9px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+.jl-spark-key i { display: inline-block; width: 12px; height: 0; border-top: 2px solid var(--text-secondary); }
+.jl-spark-key i.k-sc { border-top: 1.5px dashed var(--muted); margin-left: 6px; }
+
+/* ── Empty / notes ──────────────────────────────────────────────────── */
+.jl-empty { text-align: center; padding: 44px 24px; }
+.jl-empty-title { font: 700 16px/1.3 var(--font-display); margin-bottom: 8px; }
+.jl-empty-text { font-size: 12px; color: var(--text-secondary); max-width: 520px; margin: 0 auto 16px; line-height: 1.6; }
+.jl-note { font-size: 11px; color: var(--text-secondary); line-height: 1.6; background: var(--surface); border: 1px dashed var(--border);
+  border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+.jl-note b { color: var(--text); }
+.jl-foot { font-size: 10.5px; color: var(--muted); line-height: 1.6; margin: 12px 2px 0; }
+
+/* ── My suppliers ───────────────────────────────────────────────────── */
+.jl-sups { display: flex; flex-direction: column; gap: 12px; }
+.jl-sup { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.jl-sup.is-above { border-color: color-mix(in srgb, var(--accent2) 45%, var(--border)); }
+.jl-sup-top { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(150px, .8fr) minmax(130px, .7fr) minmax(170px, .9fr); gap: 14px 20px;
+  align-items: center; padding: 16px 20px; }
+.jl-sup-name { font: 700 16px/1.2 var(--font-display); color: var(--text); }
+.jl-sup-country { font-size: 10.5px; color: var(--muted); margin-left: 8px; font-family: var(--font-body); font-weight: 400; }
+.jl-sup-lib { margin-top: 6px; font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.jl-sup-lib .jl-lib-link { font-size: 11px; }
+.jl-kv { display: flex; flex-direction: column; gap: 4px; }
+.jl-kv-lbl { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; }
+.jl-kv-val { font: 700 17px/1.1 var(--font-display); color: var(--text); }
+.jl-kv-val.red { color: var(--accent2); }
+.jl-kv-val.amber { color: var(--accent3); }
+.jl-kv-sub { font-size: 10px; color: var(--muted); }
+.jl-share { height: 5px; border-radius: 3px; background: var(--surface3); overflow: hidden; width: 100%; max-width: 160px; }
+.jl-share > span { display: block; height: 100%; background: var(--accent4); border-radius: 3px; }
+.jl-grade { display: inline-grid; place-items: center; width: 26px; height: 24px; border-radius: 6px; font: 800 13px/1 var(--font-display);
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 15%, transparent); border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); }
+.jl-sup-lines { border-top: 1px solid var(--border); }
+.jl-sup-lines .jl-table td { padding: 8px 14px; }
+.jl-sup-lines .jl-table td:first-child { padding-left: 20px; }
+.jl-sup-lines .jl-table th { background: var(--surface2); padding: 8px 14px; }
+.jl-sup-lines .jl-table th:first-child { padding-left: 20px; }
+.jl-sup-prod { color: var(--text); font-weight: 600; text-decoration: none; }
+.jl-sup-prod:hover { color: var(--accent); }
+.jl-evi { font-size: 10px; color: var(--muted); }
+.jl-evi.good { color: var(--accent); }
+.jl-evi.warn { color: var(--accent3); }
+.jl-sup-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap;
+  padding: 10px 20px 12px; border-top: 1px solid var(--border); background: var(--neutral-bg-soft); }
+.jl-sup-contracts { font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.jl-sup-contracts a { color: var(--accent4); text-decoration: none; }
+.jl-sup-contracts a:hover { text-decoration: underline; }
+.jl-sup-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.jl-link-btn { background: none; border: 0; padding: 0; font: inherit; font-size: 11px; color: var(--accent4); cursor: pointer; text-decoration: none; }
+.jl-link-btn:hover { text-decoration: underline; }
+.jl-link-btn:focus-visible { outline: 2px solid var(--accent4); outline-offset: 2px; }
+
+/* ── Contracts & Product records: link-out chips ────────────────────── */
+.jl-covers { display: flex; flex-wrap: wrap; gap: 5px; }
+.jl-cover { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--text); text-decoration: none; background: var(--surface2); white-space: nowrap; }
+.jl-cover:hover { border-color: var(--accent); color: var(--accent); }
+.jl-cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jl-cover small { color: var(--muted); font-size: 9.5px; }
+
+@media (max-width: 900px) {
+  .jl-sup-top { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 640px) {
+  .jl-band-val { font-size: 28px; }
+  .jl-sup-top { grid-template-columns: 1fr; }
+  .jl-filters .ca-input { width: 100%; }
+  .jl-filters-right { margin-left: 0; }
+}

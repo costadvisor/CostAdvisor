@@ -1,8 +1,9 @@
 import io
 import uuid
 from collections import defaultdict
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -15,7 +16,7 @@ from app.models.supplier_trust import SupplierTrustScore
 from app.routers.auth import get_current_user
 from app.routers.teams import require_team_role
 from app.schemas.supplier import (
-    SupplierCreate, SupplierOut, SupplierTrustScoreOut,
+    ProducerLinkIn, SupplierCreate, SupplierOut, SupplierTrustScoreOut,
     SupplierTrustSummaryOut, SupplierTrustScoresResponse,
 )
 from app.services.audit import log_event
@@ -23,6 +24,9 @@ from app.services.data_resolver import index_lookup_cache
 from app.services.permissions import require_permission
 from app.services.supplier_trust import (
     compute_supplier_trust_scores, team_producer_map, _grade_for,
+)
+from app.services.supplier_match import (
+    is_catalogue_producer, match_supplier_name, producer_card, search_producers, team_suggestions,
 )
 
 router = APIRouter()
@@ -97,6 +101,333 @@ def update_supplier(
     db.expunge(supplier)
     db.commit()
     return supplier
+
+
+@router.get("/overview")
+def suppliers_overview(
+    team_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """My suppliers: each team supplier with the catalogue producer it is (the
+    stored link, or a suggestion when none is stored), its supply lines (the
+    same rows as My products, so the totals agree), its yearly spend and share,
+    money a year at today's gap, and its contracts.
+
+    Rights are answered, not assumed: contracts only behind `contracts.view`;
+    benchmark and grades stay owner/admin (the page fetches them from
+    /benchmark and /trust-scores only when `rights.benchmark` says so, and
+    explains it to everyone else)."""
+    require_permission(db, current_user, team_id, "suppliers.view")
+    return _supplier_rows(db, current_user, team_id)
+
+
+def _rights(db: Session, user: User, team_id: uuid.UUID) -> dict:
+    from app.routers.teams import has_team_role
+    from app.services.permissions import has_permission
+
+    owner_admin = has_team_role(db, user, team_id, ["owner", "admin"])
+    return {
+        "costing": has_permission(db, user, team_id, "costing.view"),
+        "contracts": has_permission(db, user, team_id, "contracts.view"),
+        "contracts_edit": has_permission(db, user, team_id, "contracts.edit"),
+        # The same gate the benchmark and trust endpoints keep.
+        "benchmark": owner_admin,
+        # Who may set or clear the supplier's catalogue producer.
+        "link": owner_admin,
+        "edit": has_permission(db, user, team_id, "suppliers.edit"),
+        "delete": has_permission(db, user, team_id, "suppliers.delete"),
+        "export": has_permission(db, user, team_id, "suppliers.export"),
+        "prices_edit": has_permission(db, user, team_id, "prices.edit"),
+        # May record prices and outcomes on a line: the product page's test
+        # for its next step (product_home.next_step's can_act).
+        "act": (has_permission(db, user, team_id, "cost_models.edit")
+                and has_permission(db, user, team_id, "prices.edit")),
+        "volumes_edit": has_permission(db, user, team_id, "volumes.edit"),
+    }
+
+
+def _linked_card(db: Session, snap, supplier: Supplier) -> dict | None:
+    """The stored producer as a supplier row shows it. A producer that has
+    since left the Library still answers, flagged, so a stored link is never
+    shown as missing."""
+    from app.models.producer import Producer
+
+    if supplier.producer_id is None:
+        return None
+    card = producer_card(snap, supplier.producer_id)
+    if card is not None:
+        return {**card, "in_library": True}
+    p = db.get(Producer, supplier.producer_id)
+    return {"id": str(supplier.producer_id), "name": p.name if p else "Unknown producer",
+            "hq": p.hq_country if p else None, "product_count": 0, "in_directory": False,
+            "in_library": False}
+
+
+def _supplier_rows(db: Session, user: User, team_id: uuid.UUID, only: int | None = None) -> dict:
+    """Every team supplier (or just `only`) as My suppliers and the supplier
+    page show it. One builder for both, so a supplier's figures are the same
+    on each. Team totals (spend, share) always count the whole team."""
+    from datetime import datetime, timezone
+
+    from app.models.contract import Contract
+    from app.routers.products import team_supply_lines
+    from app.services.intel_reference import get_snapshot
+
+    rights = _rights(db, user, team_id)
+    sq = db.query(Supplier).filter(Supplier.team_id == team_id)
+    if only is not None:
+        sq = sq.filter(Supplier.id == only)
+    suppliers = sq.order_by(Supplier.name).all()
+    snap = get_snapshot(db)
+    suggestions = team_suggestions(db, suppliers)
+
+    lines_by_supplier: dict[int, list[dict]] = defaultdict(list)
+    working = None
+    if rights["costing"]:
+        with index_lookup_cache():
+            # Each line's next step asks what the product page asks of the
+            # reader: may they record prices and outcomes?
+            working = team_supply_lines(db, team_id, supplier_numbers=True, can_act=rights["act"])
+        for p in working["products"]:
+            for ln in p["lines"]:
+                if ln["supplier_id"] is not None and (only is None or ln["supplier_id"] == only):
+                    lines_by_supplier[ln["supplier_id"]].append({
+                        **ln, "product_id": p["product_id"], "product_name": p["name"],
+                        "library_pid": p["library_pid"],
+                    })
+
+    contracts_by_supplier: dict[int, list[dict]] = defaultdict(list)
+    if rights["contracts"]:
+        today = datetime.now(timezone.utc).date()
+        cq = db.query(Contract).filter(Contract.team_id == team_id)
+        if only is not None:
+            cq = cq.filter(Contract.supplier_id == only)
+        for c in cq.order_by(Contract.notice_deadline.asc().nullslast()).all():
+            if c.supplier_id is None:
+                continue
+            contracts_by_supplier[c.supplier_id].append({
+                "id": str(c.id), "reference": c.reference,
+                "term_start": c.term_start.isoformat() if c.term_start else None,
+                "term_end": c.term_end.isoformat() if c.term_end else None,
+                "notice_deadline": c.notice_deadline.isoformat() if c.notice_deadline else None,
+                "days_to_notice": (c.notice_deadline - today).days if c.notice_deadline else None,
+                "auto_renew": bool(c.auto_renew),
+                "cost_model_ids": [str(cc.cost_model_id) for cc in c.covered],
+            })
+
+    team_spend = (working or {}).get("totals", {}).get("spend_per_year") or 0.0
+    supplier_gaps = (working or {}).get("supplier_gaps") or {}
+    out = []
+    for s in suppliers:
+        linked = _linked_card(db, snap, s)
+        suggestion = suggestions.get(s.id)
+        lines = lines_by_supplier.get(s.id, [])
+        # "Library says" comes from the line builder's own name match. It
+        # speaks for this supplier only when that match is the stored link.
+        lines = [ln if (linked and ln.get("producer_id") == linked["id"])
+                 else {**ln, "maker_evidence": None} for ln in lines]
+        spend = sum(ln["spend_per_year"] or 0 for ln in lines)
+        ccys = {ln["currency"] for ln in lines}
+        money = [ln["money_per_year"] for ln in lines if (ln["money_per_year"] or 0) > 0]
+        out.append({
+            "id": s.id, "name": s.name, "country": s.country,
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            # The catalogue producer this supplier IS: the stored link, or None.
+            "producer": linked,
+            # linked | suggested (a high or medium name match, not stored) | none
+            "producer_link": {
+                "state": "linked" if linked else ("suggested" if suggestion else "none"),
+                "suggestion": suggestion.as_dict() if (suggestion and not linked) else None,
+            },
+            "lines": lines,
+            "spend_per_year": round(spend, 2) if lines else None,
+            "share_of_spend": round(spend / team_spend * 100, 1) if (team_spend and lines) else None,
+            # Money a year at today's gap: lines above should-cost only.
+            "money_per_year": round(sum(money), 2) if (money and len(ccys) == 1) else (0.0 if lines and len(ccys) == 1 else None),
+            "currency": next(iter(ccys)) if len(ccys) == 1 else None,
+            # Lines that still need an answer: the one rule (an Agreed line
+            # never counts; see routers.portfolio.needs_answer).
+            "lines_above": sum(1 for ln in lines if ln["status"] == "above"),
+            # Paid over should-cost over Spend's year (the last four quarters
+            # with a volume, product_home.year_window),
+            # money-weighted: the figure "Where we stand" shows per supplier
+            # (services.strategy TeamContext.numbers_for).
+            "gap_pct_4q": (supplier_gaps.get(s.id) or {}).get("gap_pct") if lines else None,
+            "contracts": contracts_by_supplier.get(s.id, []) if rights["contracts"] else None,
+        })
+    out.sort(key=lambda r: (-(r["money_per_year"] or 0), -(r["spend_per_year"] or 0), r["name"].lower()))
+
+    return {
+        "currency": (working or {}).get("currency"),
+        "latest_priced_quarter": (working or {}).get("latest_priced_quarter"),
+        "threshold": (working or {}).get("threshold"),
+        "totals": (working or {}).get("totals"),
+        "rights": rights,
+        "suppliers": out,
+    }
+
+
+def _team_supplier(db: Session, supplier_id: int) -> Supplier:
+    """The supplier, or 404. Callers check the right on `supplier.team_id`
+    next, so another team's supplier answers 403 (or 404 where RLS hides it)."""
+    supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    return supplier
+
+
+@router.get("/by-producer/{producer_id}")
+def suppliers_by_producer(
+    producer_id: uuid.UUID,
+    team_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The team's suppliers linked to one catalogue producer, for "You buy
+    from them" on the Library producer page. Stored links only."""
+    require_permission(db, current_user, team_id, "suppliers.view")
+    rows = (db.query(Supplier)
+            .filter(Supplier.team_id == team_id, Supplier.producer_id == producer_id)
+            .order_by(Supplier.name).all())
+    n_lines = dict(
+        db.query(CostModel.supplier_id, func.count(CostModel.id))
+        .filter(CostModel.supplier_id.in_([s.id for s in rows]))
+        .group_by(CostModel.supplier_id).all()
+    ) if rows else {}
+    return {"suppliers": [{"id": s.id, "name": s.name, "country": s.country,
+                           "lines": n_lines.get(s.id, 0)} for s in rows]}
+
+
+@router.get("/{supplier_id}/producer-match")
+def producer_match(
+    supplier_id: int,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Which catalogue producer this supplier is: the stored link, the best
+    match for its name with a confidence and a reason, and the other
+    candidates (services/supplier_match.py). With `q`, a search of the
+    Library's producers by name instead, for picking one by hand. Read-only:
+    anyone who can see the team's suppliers may ask."""
+    from app.services.intel_reference import get_snapshot
+
+    supplier = _team_supplier(db, supplier_id)
+    require_permission(db, current_user, supplier.team_id, "suppliers.view")
+    snap = get_snapshot(db)
+    if q and q.strip():
+        found = search_producers(db, q)
+        result = {"query": q.strip(), "best": None, "candidates": [c.as_dict() for c in found],
+                  "note": None if found else f"No producer in the Library is named like “{q.strip()}”."}
+    else:
+        result = match_supplier_name(db, supplier.name).as_dict()
+    return {"supplier_id": supplier.id, "supplier_name": supplier.name,
+            "linked": _linked_card(db, snap, supplier), **result}
+
+
+@router.put("/{supplier_id}/producer")
+def set_producer_link(
+    supplier_id: int,
+    data: ProducerLinkIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Record (a producer id) or clear (null) which catalogue producer this
+    team supplier is. Owners and admins only. Only a producer with a Library
+    page can be linked, never a group of unnamed makers."""
+    from app.models.producer import Producer
+    from app.services.intel_reference import get_snapshot
+
+    supplier = _team_supplier(db, supplier_id)
+    require_team_role(db, current_user, supplier.team_id, ["owner", "admin"])
+    snap = get_snapshot(db)
+    new_id = data.producer_id
+    if new_id is not None and not is_catalogue_producer(snap, new_id):
+        p = db.get(Producer, new_id)
+        detail = ("This is a group of producers, not one company, so a supplier can't be linked to it."
+                  if (p and p.is_bucket) else "That producer has no page in the Library.")
+        raise HTTPException(status_code=422, detail=detail)
+    prev = supplier.producer_id
+    if prev != new_id:
+        supplier.producer_id = new_id
+        log_event(db, supplier.team_id, current_user.id,
+                  "link_producer" if new_id else "unlink_producer", "supplier", str(supplier.id),
+                  previous_value={"producer_id": str(prev) if prev else None},
+                  new_value={"producer_id": str(new_id) if new_id else None, "source": "manual"})
+        db.flush()
+    card = _linked_card(db, snap, supplier)
+    db.commit()
+    return {"supplier_id": supplier_id, "producer": card}
+
+
+@router.post("/from-producer")
+def add_supplier_from_producer(
+    team_id: uuid.UUID,
+    data: ProducerLinkIn,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """"Add as supplier" on a Library product's producers: one team supplier
+    made from one catalogue producer, already linked to it, in one call.
+
+    Gated like creating a supplier (`suppliers.edit`), not like linking one
+    (owner/admin): the link is not a judgement about an existing supplier's
+    identity here, the supplier is made from the producer. Two calls (create,
+    then PUT /{id}/producer) would leave an editor who is not an owner or admin
+    with an unlinked supplier.
+
+    Idempotent: a team supplier already linked to that producer (or resolving
+    to it by name, as the "our supplier" tags do) is returned with
+    `created: false`. A team supplier with the producer's name but resolving
+    to nothing answers 409, so the team links that one instead of keeping two.
+    """
+    from app.services.intel_reference import get_snapshot
+
+    require_permission(db, current_user, team_id, "suppliers.edit")
+    pid = data.producer_id
+    if pid is None:
+        raise HTTPException(status_code=422, detail="Name the producer to add.")
+    snap = get_snapshot(db)
+    if not is_catalogue_producer(snap, pid):
+        from app.models.producer import Producer
+        p = db.get(Producer, pid)
+        detail = ("This is a group of producers, not one company, so it can't be added as a supplier."
+                  if (p and p.is_bucket) else "That producer has no page in the Library.")
+        raise HTTPException(status_code=422, detail=detail)
+
+    def ref(s: Supplier) -> dict:
+        return {"id": s.id, "name": s.name, "country": s.country,
+                "producer_id": str(s.producer_id) if s.producer_id else str(pid)}
+
+    pmap = team_producer_map(db, team_id)
+    already = sorted(sid for sid, prod in pmap.items() if prod == pid)
+    if already:
+        return {"created": False, "supplier": ref(db.get(Supplier, already[0]))}
+
+    card = producer_card(snap, pid)
+    name = (card["name"] or "").strip()[:128]
+    clash = (db.query(Supplier)
+             .filter(Supplier.team_id == team_id, func.lower(Supplier.name) == name.lower())
+             .first())
+    if clash is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{clash.name} is already a supplier but not linked to the Library. Link it on its supplier page.")
+    country = (card.get("hq") or None)
+    supplier = Supplier(team_id=team_id, name=name, country=country[:64] if country else None, producer_id=pid)
+    db.add(supplier)
+    db.flush()
+    log_event(db, team_id, current_user.id, "create", "supplier", str(supplier.id),
+              new_value={"name": supplier.name, "country": supplier.country, "source": "library"})
+    log_event(db, team_id, current_user.id, "link_producer", "supplier", str(supplier.id),
+              previous_value={"producer_id": None},
+              new_value={"producer_id": str(pid), "source": "library"})
+    out = ref(supplier)
+    db.commit()
+    response.status_code = 201
+    return {"created": True, "supplier": out}
 
 
 @router.get("/benchmark")
@@ -657,3 +988,31 @@ def delete_supplier(
     db.delete(supplier)
     db.commit()
     return {"status": "deleted"}
+
+
+# Registered last on purpose: `/{supplier_id}` would otherwise capture the
+# literal paths above (/overview, /benchmark, /trust-scores) and answer 422.
+@router.get("/{supplier_id}")
+def supplier_page(
+    supplier_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """One supplier, as /suppliers/:id shows it: the same row My suppliers
+    shows (lines, spend, money a year at today's gap, contracts, the producer
+    link), the team's figures it is a share of, the rights, and its grade when
+    the caller may see grades (owner/admin). Prices by quarter come from
+    /{id}/purchase-history and the Library profile from
+    /api/intel/suppliers/{producer_id}: one source each."""
+    supplier = _team_supplier(db, supplier_id)
+    team_id = supplier.team_id
+    require_permission(db, current_user, team_id, "suppliers.view")
+    data = _supplier_rows(db, current_user, team_id, only=supplier.id)
+    row = data.pop("suppliers")[0]
+    grade = None
+    if data["rights"]["benchmark"]:
+        scores = (db.query(SupplierTrustScore)
+                  .filter(SupplierTrustScore.supplier_id == supplier.id)
+                  .order_by(SupplierTrustScore.grain, SupplierTrustScore.grain_key).all())
+        grade = _summarize(supplier, scores).model_dump(mode="json")
+    return {**data, "team_id": str(team_id), "supplier": row, "grade": grade}

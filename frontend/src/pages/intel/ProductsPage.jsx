@@ -7,6 +7,7 @@ import {
 import ProductsSidebar from './products/ProductsSidebar';
 import ProgressiveGroups from './products/ProgressiveGroups';
 import useProductFilters from './products/useProductFilters';
+import { OurPidsProvider } from '../../components/market/OurPids';
 import '../../styles/intel-products.css';
 
 const FILTER_LABELS = {
@@ -15,7 +16,7 @@ const FILTER_LABELS = {
   has_report: 'Line', status: 'Status',
 };
 const TREND_TEXT = { up: 'Up >2% vs Jan 2023', flat: 'Within ±2% of Jan 2023', down: 'Down >2% vs Jan 2023' };
-const BASE_NOTE = 'should-cost index, base 100 = Jan 2023';
+const BASE_NOTE = 'cost index, base 100 = Jan 2023';
 
 const statusText = (codes) => (STATUS_CODES.every((c) => codes.includes(c))
   ? 'All statuses'
@@ -127,8 +128,11 @@ export default function ProductsPage() {
   // The sidebar counts and the grid read the same filters: each option's
   // count is what ticking it gives (A-02). The grid sends no limit: the API
   // returns every matching card (T7).
+  // The grid keeps the catalogue order (family groups) even for a search:
+  // `sort=family` opts out of the type-ahead's most-relevant-first order.
+  const listParams = useMemo(() => ({ ...params, sort: 'family' }), [params]);
   const facetsReq = useApi('/api/intel/facets', params, { keepPrevious: true });
-  const listReq = useApi('/api/intel/products', params, { keepPrevious: true });
+  const listReq = useApi('/api/intel/products', listParams, { keepPrevious: true });
   const facets = facetsReq.data;
   const counts = facets?.counts || {};
   const list = listReq.data;
@@ -299,6 +303,7 @@ export default function ProductsPage() {
   }
 
   return (
+    <OurPidsProvider>
     <div className="ix-catalogue ixp-page ca-fade-in">
       <ProductsSidebar
         facets={facets}
@@ -346,5 +351,6 @@ export default function ProductsPage() {
         {body}
       </main>
     </div>
+    </OurPidsProvider>
   );
 }

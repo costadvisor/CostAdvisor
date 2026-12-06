@@ -1,0 +1,71 @@
+/* One thread on the product page (consolidation C9): the story of a line in
+ * date order, and the box to add to it. Theme tokens only. */
+
+.pt-thread { scroll-margin-top: 80px; }
+.pt-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.pt-state small { font-size: 11px; color: var(--muted); }
+
+/* The entries, oldest first, on a rail. */
+.pt-list { list-style: none; margin: 0; padding: 0; position: relative; }
+.pt-list::before { content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.pt-entry { position: relative; padding: 0 0 18px 28px; }
+.pt-entry:last-child { padding-bottom: 4px; }
+.pt-dot { position: absolute; left: 1px; top: 3px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--surface); background: var(--muted); }
+.pt-entry.status .pt-dot { background: var(--accent4); }
+.pt-entry.claim .pt-dot { background: var(--accent3); }
+.pt-entry.note .pt-dot { background: var(--text-secondary); }
+.pt-entry.outcome .pt-dot { background: var(--accent); }
+.pt-entry.action .pt-dot, .pt-entry.action_status .pt-dot { background: var(--accent2); }
+.pt-meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.pt-kind { font-size: 10px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-secondary); }
+.pt-body { font-size: 13px; color: var(--text); margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
+.pt-body.pre { white-space: pre-wrap; }
+.pt-said { font-size: 14px; color: var(--text); border-left: 3px solid var(--accent3); padding: 2px 0 2px 10px; margin-top: 4px; }
+.pt-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; line-height: 1.5; }
+.pt-sub a, .pt-body a, .pt-links a { color: var(--accent4); text-decoration: none; }
+.pt-sub a:hover, .pt-body a:hover, .pt-links a:hover { text-decoration: underline; }
+.pt-links { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; font-size: 11.5px; }
+.pt-links button { background: none; border: none; padding: 0; font: inherit; color: var(--accent4); cursor: pointer; }
+.pt-links button.danger { color: var(--accent2); }
+.pt-mention { color: var(--accent4); font-weight: 600; }
+.pt-replies { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.pt-parts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--text-secondary); }
+.pt-parts li::before { content: '✓ '; color: var(--accent); }
+.pt-links.pt-inline { display: inline-flex; margin: 0 0 0 8px; }
+.pt-outcome-line { font-size: 14px; font-weight: 600; color: var(--text); }
+.pt-outcome-line em { font-style: normal; color: var(--accent); }
+.pt-earlier { margin: 0 0 14px 28px; }
+.pt-empty { font-size: 13px; color: var(--text-secondary); padding: 4px 0 8px; }
+
+/* The add box at the end of the thread. */
+.pt-compose { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); scroll-margin-top: 80px; }
+.pt-compose-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
+.pt-modes { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.pt-modes button {
+  border: 1px solid var(--border); background: transparent; color: var(--text-secondary);
+  border-radius: 999px; padding: 6px 14px; font-size: 12px; cursor: pointer; font-family: inherit;
+}
+.pt-modes button[aria-selected='true'] { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.pt-modes button:focus-visible { outline: 2px solid var(--accent4); outline-offset: 2px; }
+.pt-form { display: flex; flex-direction: column; gap: 10px; }
+.pt-row2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 640px) { .pt-row2 { grid-template-columns: 1fr; } }
+.pt-form textarea { width: 100%; min-height: 64px; resize: vertical; }
+.pt-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pt-hint { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.pt-hint a { color: var(--accent4); text-decoration: none; }
+.pt-hint a:hover { text-decoration: underline; }
+.pt-err { font-size: 12px; color: var(--accent2); }
+.pt-ok { font-size: 12px; color: var(--accent); }
+.pt-outcome .ph-form { margin-top: 2px; }
+
+/* The page's one next step, at its end (the brief's bar, coloured here). */
+.pt-next { --jc: var(--accent); }
+.pt-next .jb-next { margin: 4px 0 8px; }
+
+/* Phone width: the status sits under the title, on the left; a long header
+   chip (the agreed price) wraps instead of pushing the page sideways. */
+@media (max-width: 640px) {
+  .pt-state { align-items: flex-start; text-align: left; }
+  .ph-chips .ph-chip { white-space: normal; border-radius: 12px; }
+}

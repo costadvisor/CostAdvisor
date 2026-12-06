@@ -1,0 +1,43 @@
+/* Portfolio strategy home ("Portfolio overview", profiles round, Dec 2026).
+ * Lays out CategoryHome on top of homes.css; theme tokens only. Every block
+ * is a full-width child of .sh-stack, so a new full-width panel (Market
+ * events on our products) fits between any two of them. */
+
+.sh-stack { display: flex; flex-direction: column; gap: 20px; }
+.sh-stack > .hm-kpis { margin: 0; }
+
+/* This month: figure first, the fact, the page it opens. */
+.sh-month { list-style: none; margin: -4px 0; padding: 0; }
+.sh-month li + li { border-top: 1px solid var(--row-divider, var(--border)); }
+.sh-month-row {
+  display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 14px; align-items: baseline;
+  padding: 8px 6px; margin: 0 -6px; border-radius: 6px;
+  color: var(--text); text-decoration: none; font-size: 13px; line-height: 1.45;
+}
+.sh-month-row:hover { background: var(--surface2); }
+.sh-month-row:hover .sh-month-go { color: var(--accent); }
+.sh-month-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sh-month-fig {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700;
+  font-size: 13px; color: var(--text); white-space: nowrap; text-align: right;
+}
+.sh-month-text { color: var(--text-secondary); min-width: 0; }
+.sh-month-go { font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+
+/* Markets: chart left, reports right. */
+.sh-markets { align-items: start; }
+
+/* Actions: the due-week chart beside the list; the section is "#actions". */
+.sh-actions { scroll-margin-top: 80px; }
+.sh-actions-grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.sh-actions-list { min-width: 0; }
+.sh-actions-list > .hm-empty { margin: 0; padding: 14px 0; }
+
+@media (max-width: 1100px) {
+  .sh-actions-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .sh-month-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .sh-month-fig { text-align: left; }
+  .sh-month-text { grid-column: 1 / -1; grid-row: 2; }
+}

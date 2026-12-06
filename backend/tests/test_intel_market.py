@@ -330,7 +330,7 @@ def test_the_market_endpoint_serves_the_same_numbers(tenant_a, client_as, catalo
     dyn = body["dynamics"]
     assert dyn["short_to"] == pytest.approx(round(latest, 1), abs=0.05)
     assert dyn["narrative_3m_html"].startswith(
-        "Over the last 3 months the should-cost index moved ")
+        "Over the last 3 months the cost index moved ")
     assert f"({dyn['short_from']:.1f} → {dyn['short_to']:.1f})" in dyn["narrative_3m_html"]
     assert f"from {dyn['long_from']:.1f} to {dyn['long_to']:.1f}" in dyn["narrative_24m"]
     top = max(expected, key=lambda r: r[2])

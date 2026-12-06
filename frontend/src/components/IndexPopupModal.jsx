@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../api';
 import { useToast } from './Toast';
 import SeriesChart from './SeriesChart';
 import { computeStats } from '../utils/seriesStats';
 import IndexDetailPanel from './IndexDetailPanel';
-import IndexIntelPanel from './IndexIntelPanel';
+import IndexMore from '../pages/indexes/IndexMore';
+import '../pages/indexes/IndexPage.css';
 import FxPairModal from './FxPairModal';
 import exportCsv from '../utils/exportCsv';
 
@@ -267,16 +269,17 @@ export default function IndexPopupModal({
             scroll away, leaving no way out of a 6-card modal. */}
         <div
           className="ca-modal-header"
-          style={{ alignItems: 'flex-start', position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface)' }}
+          style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 8, position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface)' }}
         >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 15 }}>{commodityName}</span>
+              <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>{commodityName}</span>
               {commodity?.category && (
-                <span className="ca-badge" style={{
-                  background: categoryColors[commodity.category] || 'var(--accent-dim)',
-                  color: 'var(--on-danger)', fontSize: 9,
-                }}>
+                /* A family with no colour of its own reads as a plain chip: white
+                   text on the pale fallback was invisible (QA R10). */
+                <span className="ca-badge" style={categoryColors[commodity.category] ? {
+                  background: categoryColors[commodity.category], color: 'var(--on-danger)', fontSize: 9,
+                } : { background: 'var(--surface2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', fontSize: 9 }}>
                   {commodity.category}
                 </span>
               )}
@@ -297,7 +300,15 @@ export default function IndexPopupModal({
               </a>
             )}
           </div>
-          <div className="ca-no-print" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="ca-no-print" style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+            {/* Consolidation C5: the index's own page (where it comes from, the
+                outlook, the products that use it). FX pairs have no page. */}
+            {!isFx && commodityId && (
+              <Link className="ca-btn ca-btn-sm ca-btn-primary" style={{ whiteSpace: 'nowrap' }}
+                to={`/indexes/${commodityId}${region ? `?region=${encodeURIComponent(region)}` : ''}`}>
+                Open the index page →
+              </Link>
+            )}
             <button className="ca-btn ca-btn-sm ca-btn-ghost" onClick={exportHist} disabled={!histRows.length}>Export CSV</button>
             <button className="ca-btn ca-btn-sm ca-btn-ghost" onClick={printPopup}>Print</button>
             <button
@@ -348,7 +359,7 @@ export default function IndexPopupModal({
             ].map(s => (
               <div key={s.lbl}>
                 <div style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.lbl}</div>
-                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, fontSize: 15, color: s.color }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 15, color: s.color }}>
                   {s.val == null ? '—' : `${fmtStat(s.val)}${commodity?.unit ? `/${commodity.unit}` : ''}`}
                 </div>
               </div>
@@ -388,7 +399,7 @@ export default function IndexPopupModal({
                 { lbl: 'Max', val: fmtStat(stats.max), color: 'var(--text)' },
               ].map(s => (
                 <div key={s.lbl} className="ca-metric" style={{ padding: '8px 10px' }}>
-                  <div className="ca-metric-val" style={{ fontSize: 16, color: s.color, fontFamily: "'JetBrains Mono', monospace" }}>{s.val}</div>
+                  <div className="ca-metric-val" style={{ fontSize: 16, color: s.color, fontFamily: 'var(--font-mono)' }}>{s.val}</div>
                   <div className="ca-metric-lbl">{s.lbl}</div>
                 </div>
               ))}
@@ -405,7 +416,7 @@ export default function IndexPopupModal({
                   { lbl: 'Max |Δ|', val: fmtStat(compareStats.maxAbs), color: 'var(--text)' },
                 ].map(s => (
                   <div key={s.lbl} className="ca-metric" style={{ padding: '8px 10px' }}>
-                    <div className="ca-metric-val" style={{ fontSize: 16, color: s.color, fontFamily: "'JetBrains Mono', monospace" }}>{s.val}</div>
+                    <div className="ca-metric-val" style={{ fontSize: 16, color: s.color, fontFamily: 'var(--font-mono)' }}>{s.val}</div>
                     <div className="ca-metric-lbl">{s.lbl}</div>
                   </div>
                 ))}
@@ -417,13 +428,12 @@ export default function IndexPopupModal({
         {/* Volatility / seasonality / dossier (Wave 3). Each panel is silent
             or states its own reason when the series has nothing stored — no
             fabricated flat curve, no bare percentile. */}
-        <IndexIntelPanel commodityId={commodityId} region={region} />
+        <IndexMore commodityId={commodityId} region={region} />
 
         {/* AI Analysis */}
         <div className="ca-card" style={{ marginBottom: 16, padding: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <span style={{ fontSize: 14 }}>&#10024;</span>
-            <span className="ca-card-title" style={{ margin: 0 }}>AI Analysis</span>
+                        <span className="ca-card-title" style={{ margin: 0 }}>AI Analysis</span>
           </div>
           {loadingAi ? (
             <p style={{ color: 'var(--muted)', fontSize: 11, fontStyle: 'italic', margin: 0 }}>
@@ -572,9 +582,9 @@ export default function IndexPopupModal({
                         } : {})}
                       >
                         <td>{r.label}</td>
-                        <td className="right" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{r.def == null ? '—' : fmtStat(r.def)}</td>
+                        <td className="right" style={{ fontFamily: 'var(--font-mono)' }}>{r.def == null ? '—' : fmtStat(r.def)}</td>
                         {anyCustom && (
-                          <td className="right" style={{ fontFamily: "'JetBrains Mono', monospace", color: r.cust != null ? 'var(--accent4)' : 'var(--muted)' }}>
+                          <td className="right" style={{ fontFamily: 'var(--font-mono)', color: r.cust != null ? 'var(--accent4)' : 'var(--muted)' }}>
                             {r.cust == null ? '—' : fmtStat(r.cust)}
                           </td>
                         )}

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
 import { KraljicBadge, fmt } from '../../components/intel';
 
-/* "Suggested from your portfolio": playbooks the team's products reach but
+/* "Suggested from the portfolio": playbooks the team's products reach but
  * the team has not started. "Start strategy" → POST …/adopt (idempotent),
  * then the caller opens the category. */
 
@@ -36,11 +36,11 @@ function SuggestionCard({ row, teamId, currency, onAdopted }) {
         <KraljicBadge kraljic={row.kraljic} />
       </div>
       <div>
-        <div className="st-sugg-label">From your portfolio</div>
+        <div className="st-sugg-label">From the portfolio</div>
         <div className="st-sugg-products">
           {(row.products || []).map((p) => (
             <Link key={p.product_id} className="st-product-chip" title={p.pid || undefined}
-              to={p.pid ? `/intelligence/products/${encodeURIComponent(p.pid)}` : '/products'}>
+              to={p.pid ? `/intelligence/products/${encodeURIComponent(p.pid)}` : '/portfolio'}>
               {p.name}
             </Link>
           ))}
@@ -48,7 +48,7 @@ function SuggestionCard({ row, teamId, currency, onAdopted }) {
       </div>
       <div className="st-sugg-stats">
         <div>
-          <div className="st-sugg-stat-l">Annual spend</div>
+          <div className="st-sugg-stat-l">Spend (last 4 quarters)</div>
           <div className="st-sugg-stat-v">{fmt.money(row.annual_spend, row.currency || currency)}</div>
         </div>
         <div>
@@ -58,7 +58,7 @@ function SuggestionCard({ row, teamId, currency, onAdopted }) {
       </div>
       <div className="st-sugg-foot">
         <Link className="ix-link ix-small" to={href}>
-          {row.has_report ? 'Read the analysis' : 'Open the playbook'} →
+          {row.has_report ? 'Strategic analysis' : 'Playbook'} →
         </Link>
         <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={start} disabled={busy}>
           {busy ? 'Starting…' : 'Start strategy'}
@@ -74,12 +74,11 @@ export default function LandingSuggestions({ rows = [], teamId, currency, onAdop
   return (
     <section aria-labelledby="st-suggested-title">
       <div className="st-section-head">
-        <h2 className="st-section-title" id="st-suggested-title" tabIndex={-1}>Suggested from your portfolio</h2>
+        <h2 className="st-section-title" id="st-suggested-title" tabIndex={-1}>Suggested from the portfolio</h2>
         <span className="ix-muted ix-small">{fmt.plural(rows.length, 'playbook')}</span>
       </div>
       <p className="st-section-sub">
-        Your products reach these playbooks through their product lines. Start a strategy to set objectives,
-        score the opportunities and track actions.
+        Playbooks reached by portfolio products through their product lines, not started yet.
       </p>
       <div className="st-sugg-grid">
         {rows.map((r) => (

@@ -180,6 +180,24 @@ button.so-obj-pill.is-on:hover { color: var(--surface); opacity: .88; }
 }
 .so-inline-form-title { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
 
+/* A lever the playbook marks as possibly out of date (LIVE-5). */
+.so-lever > .so-stale { margin: 8px 0 4px 30px; font-size: 11.5px; }
+
+/* Actions: what an action concerns, and where it opens. */
+.so-concerns { display: inline-block; margin-top: 4px; font-size: 10.5px; color: var(--text-secondary); background: var(--neutral-bg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.so-concerns::before { content: '◆ '; color: var(--accent4); font-size: 8px; vertical-align: 1px; }
+.so-concerns.is-none { color: var(--muted); border-style: dashed; }
+.so-concerns.is-none::before { color: var(--muted); }
+.ca-btn.so-open { padding: 5px 10px; white-space: nowrap; }
+.so-field-hint { font-size: 10px; color: var(--muted); }
+.so-concerns-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; }
+.so-concerns-row .so-concerns { margin-top: 0; }
+.so-open-link { font-size: 10.5px; font-weight: 700; color: var(--on-accent); background: var(--accent-fill, var(--accent));
+  border-radius: 6px; padding: 3px 9px; text-decoration: none; text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; }
+.so-open-link:hover { opacity: .88; }
+.so-open-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* ── Forms (inline action form, dialogs) ───────────────────────────── */
 .so-aform { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
 .so-aform.is-inline { grid-template-columns: minmax(220px, 2.2fr) repeat(4, minmax(118px, 1fr)); align-items: end; }
@@ -225,7 +243,7 @@ button.so-obj-pill.is-on:hover { color: var(--surface); opacity: .88; }
 
 .so-atable { table-layout: fixed; }
 .so-atable col.so-c-assignee { width: 124px; }
-.so-atable col.so-c-date { width: 94px; }
+.so-atable col.so-c-date { width: 104px; }
 .so-atable col.so-c-due { width: 148px; }
 .so-atable col.so-c-status { width: 136px; }
 .so-atable col.so-c-pct { width: 142px; }

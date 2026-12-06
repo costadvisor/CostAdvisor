@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, Fragment } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../../api';
 import { useAuth } from '../../AuthContext';
 import { useToast } from '../../components/Toast';
@@ -529,6 +530,24 @@ export default function IndexLibraryArea() {
   // "EUR" narrowed 201 rows to 35 while all 43 tiles kept their unfiltered totals.
   const visibleRows = useMemo(() => rows.filter(matches), [rows, typeFilter, regionFilter, followedOnly, search, usedCommodityIds, sources]);
 
+  /* Journeys build: one index has an address. /index-library?index=<commodity id>
+   * [&region=EU] opens that index's detail, so the brief, the product page, the
+   * catalogue and Forecast can link to the index a cost line follows. The query
+   * is consumed once; closing the popup clears it. */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantedIndex = searchParams.get('index');
+  const wantedRegion = searchParams.get('region');
+  useEffect(() => {
+    if (!wantedIndex || !rows.length) return;
+    const same = rows.filter((r) => String(r.commodity_id) === String(wantedIndex));
+    const row = same.find((r) => !wantedRegion || r.reg === wantedRegion) || same[0];
+    if (row) setPopupRow(row);
+  }, [wantedIndex, wantedRegion, rows]);
+  const closePopup = () => {
+    setPopupRow(null);
+    if (wantedIndex) { searchParams.delete('index'); searchParams.delete('region'); setSearchParams(searchParams, { replace: true }); }
+  };
+
   // Canonical order, not alphabetical — Metal/Energy/Chemical are the families a
   // buyer scans first. Empty families are dropped so the list stays honest.
   const categories = useMemo(() => {
@@ -687,8 +706,8 @@ export default function IndexLibraryArea() {
   };
 
   if (!activeTeamId) {
-    return <div className="ca-page ca-fade-in"><div className="ca-h1">Index library</div>
-      <div className="ca-card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-secondary)' }}>Select a team to view indices.</div></div>;
+    return <div className="ca-page ca-fade-in"><div className="ca-h1">Indexes</div>
+      <div className="ca-card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-secondary)' }}>Select a team to view indexes.</div></div>;
   }
 
   const colCount = 10 + gridPeriods.length;
@@ -699,11 +718,11 @@ export default function IndexLibraryArea() {
           pushed onto the fifth wrapped row of filter chips by margin-left:auto. */}
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
-          <div className="ca-h1">Index library</div>
+          <div className="ca-h1">Indexes</div>
           <p className="ca-subtitle" style={{ marginBottom: 0, maxWidth: '70ch' }}>
-            Every public price feed your should-costs are built on. Each row shows how the value is
-            obtained, so an estimate reads as a softer signal than a real feed. Open a row for its
-            chart, statistics and portfolio impact.
+            Public price feeds behind the should-costs. Each row shows how the value is obtained: an
+            estimate is a softer signal than a real feed. A row opens its chart, statistics and
+            Portfolio impact.
           </p>
         </div>
         {/* Wraps (right-aligned) instead of refusing to shrink: a super-admin's
@@ -787,7 +806,7 @@ export default function IndexLibraryArea() {
         <button
           className={`ca-btn ca-btn-sm ${followedOnly ? 'ca-btn-primary' : 'ca-btn-ghost'}`}
           onClick={() => setFollowedOnly(f => !f)} aria-pressed={followedOnly}
-          title="Followed = used by one of your formulas, or carrying data, or with a configured source. Turn off to browse all tracked indexes, including seeded catalog entries with no feed."
+          title="Followed = used by a team formula, or carrying data, or with a configured source. Turn off to browse all tracked indexes, including seeded catalog entries with no feed."
         >
           {followedOnly ? `Followed only` : `Showing all ${rows.length}`}
         </button>
@@ -836,7 +855,7 @@ export default function IndexLibraryArea() {
               <thead>
                 <tr>
                   <th scope="col">Status</th>
-                  <th scope="col" style={{ whiteSpace: 'nowrap' }} title="Referenced by a component or variable on one of your current cost-model formulas">In use</th>
+                  <th scope="col" style={{ whiteSpace: 'nowrap' }} title="Referenced by a component or variable on a current Portfolio cost-model formula">In use</th>
                   <th scope="col">Index</th>
                   <th scope="col">Family</th>
                   <th scope="col">Provider</th>
@@ -928,7 +947,7 @@ export default function IndexLibraryArea() {
                             <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{r.meta.frequency || '—'}</td>
                             <EditableCell
                               onActivate={(e) => { const lp = periods[periods.length - 1]; if (lp) openCellEdit(e, r, lp, r.valMap[lp.label]); }}
-                              title={`Latest value — override ${periods[periods.length - 1]?.label ?? 'this period'} for your team`}
+                              title={`Latest value — override ${periods[periods.length - 1]?.label ?? 'this period'} for the team`}
                               style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--text)' }}
                             >{fmtVal(liveVal, r.decimals)}</EditableCell>
                             <td className="right" style={{ fontFamily: "'JetBrains Mono', monospace", color: tone.color }}>
@@ -984,7 +1003,7 @@ export default function IndexLibraryArea() {
 
       <IndexPopupModal
         isOpen={!!popupRow}
-        onClose={() => setPopupRow(null)}
+        onClose={closePopup}
         commodityId={popupRow?.commodity_id}
         commodityName={popupRow?.mat}
         region={popupRow?.reg}

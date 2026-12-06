@@ -60,7 +60,7 @@ export function ConfirmProvider({ children }) {
               <div
                 id="ca-confirm-title"
                 style={{
-                  fontFamily: "'Syne', sans-serif",
+                  fontFamily: 'var(--font-display)',
                   fontWeight: 700,
                   fontSize: 15,
                   color: dialog.danger ? 'var(--accent2)' : 'var(--text)',

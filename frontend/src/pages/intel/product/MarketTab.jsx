@@ -4,20 +4,21 @@ import MarketChart from './MarketChart';
 import { ComponentsTable, CostBuildUp } from './MarketComponents';
 import { MarketDynamics, MarketOutlook } from './MarketDynamics';
 import MarketRail from './MarketRail';
+import MarketAnswers from '../../../components/market/MarketAnswers';
 
 /* Tab 1 "Market & Costs": GET /api/intel/products/{pid}/market?region=&variant=
  * Main column: index chart (all regions), components, build-up, dynamics,
  * outlook. Right rail: snapshot, cycle, variants, seasonality/volatility,
  * formula confidence. Levels are base 100 = Jan 2023; nothing is money. */
 
+/* What the figures are, in one line: an index, not a price. */
 function Banner() {
   return (
     <div className="ix-note ixd-banner">
       <span className="ixd-banner-ico" aria-hidden>i</span>
       <span>
-        Every figure here is a <strong>should-cost index (base 100 = Jan 2023)</strong> built from public commodity
-        indexes. No absolute prices are used. To track against your contracted price, add the product to
-        your <Link to="/portfolio">Portfolio</Link>.
+        Figures are a <strong>cost index (base 100 = Jan 2023)</strong> built from public commodity indexes,
+        not prices.
       </span>
     </div>
   );
@@ -44,8 +45,8 @@ function SourceNote({ product, data }) {
     const n = (product.group_members || []).length;
     return (
       <div className="ix-callout info ixd-banner">
-        This group card represents {n > 0 ? `${n} products` : 'several products'}. Its {data.region} numbers come from
-        the member product that carries the recipe,{' '}
+        This group card represents {n > 0 ? `${n} products` : 'several products'}. Its {data.region} figures come from
+        the formula of the member product{' '}
         <Link className="ix-link" to={`/intelligence/products/${encodeURIComponent(data.source_pid)}`}>{data.source_pid}</Link>.
       </div>
     );
@@ -53,7 +54,7 @@ function SourceNote({ product, data }) {
   if (data.source_pid && data.source_pid !== product?.pid) {
     return (
       <div className="ix-callout info ixd-banner">
-        The {data.region} numbers come from the recipe of{' '}
+        The {data.region} figures come from the formula of{' '}
         <Link className="ix-link" to={`/intelligence/products/${encodeURIComponent(data.source_pid)}`}>{data.source_pid}</Link>.
       </div>
     );
@@ -92,11 +93,11 @@ export default function MarketTab({ pid, product, region, variant, onVariantChan
       <>
         <Warnings warnings={data.warnings?.length ? data.warnings : product?.warnings} />
         <EmptyState
-          title="No cost formula for this product yet"
-          body={<>There is no should-cost index to show{data.reason ? ` (${data.reason})` : ''}.</>}
+          title="No formula for this product yet"
+          body={<>No cost index to show{data.reason ? ` (${data.reason})` : ''}.</>}
           action={onShowIntel && (
             <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={onShowIntel}>
-              See product intelligence
+              Producers
             </button>
           )}
         />
@@ -108,6 +109,7 @@ export default function MarketTab({ pid, product, region, variant, onVariantChan
 
   return (
     <div className={`ixd-body${refreshing ? ' is-refreshing' : ''}`} aria-busy={refreshing || undefined}>
+      <MarketAnswers data={data} />
       <Banner />
       <Warnings warnings={data.warnings} />
       <SourceNote product={product} data={data} />

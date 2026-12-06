@@ -200,6 +200,13 @@ class BriefRequest(BaseModel):
     display_unit: str | None = None
 
 
+class TalkingPoint(BaseModel):
+    """One Library negotiation pointer for an index (index dossier). Licensed
+    content: served for display, never stored or copied elsewhere."""
+    title: str
+    body: str | None = None
+
+
 class BriefDriver(BaseModel):
     component_label: str
     index_name: str | None
@@ -207,6 +214,64 @@ class BriefDriver(BaseModel):
     contribution_to_gap: float
     component_cost: float  # absolute cost contribution to theoretical price
     direction: str  # 'up', 'down', 'flat'
+    # Journeys build: the index itself, so a cost line can open its Library
+    # page (/index-library?index=<commodity_id>&region=<region>) and carry the
+    # Library's talking points for it. Defaults keep older callers valid.
+    commodity_id: int | None = None
+    region: str | None = None
+    is_proxy: bool | None = None
+    # The index move over the window of the rise (the year before the as-of
+    # quarter), beside the since-base move above. A supplier argues about the
+    # recent year, not about the formula's base quarter.
+    window_change_pct: float | None = None
+    talking_points: list[TalkingPoint] = []
+
+
+class OtherSupplierPrice(BaseModel):
+    """The team's own price from another supplier of the same product: the
+    buyer's alternative, in the brief's currency and unit."""
+    cost_model_id: uuid.UUID
+    supplier_name: str | None = None
+    destination_country: str | None = None
+    incoterm: str | None = None
+    price: float
+    period_label: str
+    should_cost: float | None = None
+    gap_pct: float | None = None
+
+
+class RelatedAction(BaseModel):
+    """An open Strategy action that names this cost model or its supplier."""
+    id: uuid.UUID
+    title: str
+    status: str
+    due_date: str | None = None
+    overdue: bool = False
+    playbook_slug: str | None = None
+
+
+class MakerLead(BaseModel):
+    """A Library maker of the product that the team does not buy from yet
+    ("could supply"): verified evidence, serving the line's region. The same
+    list the product home shows. A lead, never a price."""
+    name: str
+    producer_id: str | None = None
+    evidence: str | None = None
+    hq: str | None = None
+
+
+class CounterRange(BaseModel):
+    """The recommended counter, every bound a named number: open at the lower
+    of the should-cost and last year's price moved by its costs (never under
+    the floor), settle at the should-cost, and go no higher than the best
+    alternative the team already pays (or the should-cost when there is none).
+    """
+    open: float
+    target: float
+    ceiling: float
+    open_basis: str      # 'fair_rise' | 'should_cost' | 'floor'
+    ceiling_basis: str   # 'alternative' | 'should_cost'
+    ceiling_supplier: str | None = None
 
 
 class BriefResult(BaseModel):
@@ -239,6 +304,41 @@ class BriefResult(BaseModel):
     narrative: str
     drivers: list[BriefDriver]
     data_gaps: list[DataGap] = []
+    # ── Journeys build: the brief as "the answer" ──
+    cost_model_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    supplier_id: int | None = None
+    region: str | None = None
+    incoterm: str | None = None
+    negotiation_state: str | None = None
+    # 'ai' when the language model wrote the summary, 'rules' when the
+    # rule-based fallback did. The page labels it from this, never guesses.
+    narrative_source: str = "rules"
+    # The window of the rise: the year before the as-of quarter.
+    rise_from_label: str | None = None
+    rise_from_year: int | None = None
+    rise_from_quarter: int | None = None
+    price_then: float | None = None
+    should_cost_then: float | None = None
+    price_change_pct: float | None = None
+    should_cost_change_pct: float | None = None
+    # Last year's price moved by what its costs did: the rise the costs justify.
+    fair_price_now: float | None = None
+    # One money headline: today's gap x the last four quarters' volume.
+    volume_last_4q: float | None = None
+    annual_cost_now: float | None = None
+    counter: CounterRange | None = None
+    other_suppliers: list[OtherSupplierPrice] = []
+    related_actions: list[RelatedAction] = []
+    # The catalogue product this line stands for (/intelligence/products/<pid>).
+    catalogue_pid: str | None = None
+    catalogue_name: str | None = None
+    # Its Library makers the team does not buy from yet, as on the product home.
+    could_supply: list[MakerLead] = []
+    # True only when the price compared is an ask the supplier quoted. The
+    # price is the last price paid (actual_prices); no ask is stored yet, so
+    # the pages say "you pay", never "their ask".
+    price_is_ask: bool = False
 
 
 # ── Price Change Analysis ─────────────────────────────────────

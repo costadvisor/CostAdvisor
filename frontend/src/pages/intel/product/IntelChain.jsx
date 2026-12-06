@@ -3,7 +3,7 @@ import { Panel, fmt } from '../../../components/intel';
 
 /* "Synthesis & feedstock chain" + "Indicative cost formula" — one panel, two
  * sections, as in the mockup. Feedstocks → reaction → product, then the
- * default region's cost lines (margin excluded) → weighted sum → should-cost. */
+ * default region's cost lines (margin excluded) → weighted sum → cost index. */
 
 function Node({ label, sub, tone = 'feed', title }) {
   return (
@@ -88,7 +88,7 @@ function CostFormulaSection({ product }) {
 
   return (
     <>
-      <div className="ixi-chain" role="group" aria-label={`Cost lines, ${cf.region} recipe`}>
+      <div className="ixi-chain" role="group" aria-label={`Cost lines, ${cf.region} formula`}>
         {lines.map((l, i) => (
           <Fragment key={`${l.label}-${i}`}>
             {i > 0 && <Plus />}
@@ -105,7 +105,7 @@ function CostFormulaSection({ product }) {
         <Arrow label="weighted sum" />
         <Node
           label={cf.form || product.form || 'Product'}
-          sub={`${cf.region}${cf.variant ? ` · ${cf.variant}` : ''} should-cost`}
+          sub={`${cf.region}${cf.variant ? ` · ${cf.variant}` : ''} cost index`}
           tone="product"
         />
       </div>

@@ -190,7 +190,7 @@
   text-transform: uppercase; color: var(--card-eyebrow); margin-bottom: 4px;
 }
 .ix-page-title {
-  font-family: 'Syne', sans-serif; font-size: 26px; font-weight: 800;
+  font-family: var(--font-display); font-size: 26px; font-weight: 800;
   letter-spacing: -0.4px; line-height: 1.15; color: var(--text); margin: 0;
 }
 .ix-page-sub { font-size: 11.5px; color: var(--muted); margin-top: 5px; letter-spacing: .2px; }
@@ -314,7 +314,7 @@
 }
 .ix-card-badges { display: flex; gap: 4px; flex-shrink: 0; align-items: flex-start; }
 .ix-card-name {
-  font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700;
+  font-family: var(--font-display); font-size: 15px; font-weight: 700;
   line-height: 1.22; color: var(--text); margin-bottom: 3px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
@@ -365,7 +365,7 @@
 .ix-dh-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .ix-dh-titlerow { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .ix-dh-title {
-  font-family: 'Syne', sans-serif; font-size: 21px; font-weight: 800;
+  font-family: var(--font-display); font-size: 21px; font-weight: 800;
   letter-spacing: -0.3px; line-height: 1.2; color: var(--text); margin: 0;
   overflow-wrap: anywhere;
 }
@@ -420,7 +420,7 @@
 }
 .ix-panel.is-collapsed .ix-panel-head { border-bottom-color: transparent; }
 .ix-panel-title {
-  font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700;
+  font-family: var(--font-display); font-size: 11px; font-weight: 700;
   letter-spacing: 1.2px; text-transform: uppercase; color: var(--text);
   margin: 0; display: flex; align-items: center; gap: 8px;
 }
@@ -484,7 +484,7 @@
 }
 .ix-kpi-label { font-size: 9px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; line-height: 1.35; }
 .ix-kpi-value {
-  font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 700;
+  font-family: var(--font-display); font-size: 20px; font-weight: 700;
   line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -642,7 +642,7 @@ button.ix-rchip.off:hover { color: var(--text); border-color: var(--rg, var(--bo
 .ix-empty.compact { padding: 18px 14px; border-style: solid; border-color: var(--border); }
 .ix-empty.bare { border: none; background: none; padding: 20px 8px; }
 .ix-empty-icon { font-size: 22px; line-height: 1; margin-bottom: 10px; opacity: .7; }
-.ix-empty-title { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; }
+.ix-empty-title { font-family: var(--font-display); font-size: 14px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; }
 .ix-empty.compact .ix-empty-title { font-size: 12px; }
 .ix-empty-body { font-size: 11.5px; line-height: 1.6; max-width: 56ch; margin: 0 auto; }
 .ix-empty-action { margin-top: 14px; }
@@ -661,7 +661,7 @@ button.ix-rchip.off:hover { color: var(--text); border-color: var(--rg, var(--bo
 /* ── Charts ────────────────────────────────────────────────────────── */
 .ix-chart { position: relative; width: 100%; min-width: 0; }
 .ix-chart svg { display: block; overflow: visible; }
-.ix-chart-axis { font-size: 9.5px; fill: var(--muted); font-family: 'JetBrains Mono', monospace; }
+.ix-chart-axis { font-size: 9.5px; fill: var(--muted); font-family: var(--font-mono); }
 .ix-chart-note { font-size: 10.5px; color: var(--muted); margin-top: 6px; }
 .ix-chart-tip {
   position: absolute; z-index: 30; pointer-events: none;
@@ -731,7 +731,7 @@ button.ix-bubble-pop-item:focus-visible { outline: 2px solid var(--accent); outl
 
 /* Gauge (arc + track variants) */
 .ix-gauge { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.ix-gauge-value { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 18px; color: var(--text); line-height: 1.1; }
+.ix-gauge-value { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--text); line-height: 1.1; }
 .ix-gauge-sub { font-size: 10px; color: var(--muted); text-align: center; }
 .ix-track { width: 100%; }
 .ix-track-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 10.5px; color: var(--muted); margin-bottom: 6px; gap: 8px; }

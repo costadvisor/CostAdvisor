@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import EvoChart from '../components/EvoChart';
+import ProductToolsHeader from './costtools/ProductToolsHeader';
 import FileUpload from '../components/FileUpload';
 import api, { formatApiError } from '../api';
 import exportCsv from '../utils/exportCsv';
@@ -8,7 +9,6 @@ import { curSym, fmtMoney, fmtSignedMoney } from '../utils/currency';
 
 export default function Squeeze() {
   const { costModelId } = useParams();
-  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,7 +33,7 @@ export default function Squeeze() {
 
   useEffect(fetchSqueeze, [costModelId, granularity, includeMargin, volumeProjection]);
 
-  if (loading) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading...</div>;
+  if (loading && !data) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading…</div>;
   if (error) return <div className="ca-page" style={{ color: 'var(--accent2)' }}>Error: {error}</div>;
   if (!data) return null;
 
@@ -52,79 +52,72 @@ export default function Squeeze() {
 
   return (
     <div className="ca-page ca-fade-in">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <div className="ca-h1">Squeeze / Desqueeze</div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}`)}>Edit Model</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/pricing`)}>Pricing</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/evolution`)}>Evolution</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/negotiate/${costModelId}`)}>Brief</button>
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => exportCsv(
-            `squeeze_${product_name}.csv`,
-            ['Period', 'Theoretical', 'Actual', 'Gap', 'Gap %', 'Volume', 'Projected', 'Impact', 'Cumulative'],
-            periods.map(p => [p.period, p.theoretical, p.actual, p.gap, p.gap_pct, p.volume, p.volume_projected, p.impact, p.cumulative_impact])
-          )}>Export CSV</button>
-        </div>
-      </div>
-      {/* Built from parts: a bare \u00B7 in JSX text renders literally, and an empty
-          segment would otherwise leave a dangling separator. */}
-      <p className="ca-subtitle">{[product_name, supplier_name, region].filter(Boolean).join(' \u00B7 ')}</p>
+      <ProductToolsHeader
+        costModelId={costModelId}
+        productName={product_name}
+        current="squeeze"
+        title="Squeeze"
+        // Built from parts: an empty segment would leave a dangling separator.
+        subtitle={[product_name, supplier_name, region].filter(Boolean).join(' \u00B7 ')}
+        actions={(
+          <>
+            <FileUpload endpoint={`/api/volumes/${costModelId}/upload`} onSuccess={fetchSqueeze} label="Upload volumes" />
+            <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => exportCsv(
+              `squeeze_${product_name}.csv`,
+              ['Period', 'Should-cost', 'Price paid', 'Gap', 'Gap %', 'Volume', 'Projected', 'Impact', 'Cumulative'],
+              periods.map(p => [p.period, p.theoretical, p.actual, p.gap, p.gap_pct, p.volume, p.volume_projected, p.impact, p.cumulative_impact])
+            )}>Export CSV</button>
+          </>
+        )}
+      />
 
-      {/* Controls */}
-      <div className="ca-card" style={{ marginBottom: 16 }}>
-        <div className="ca-card-title">Controls</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-          <div>
-            <label className="ca-label">Granularity</label>
-            <select className="ca-select" value={granularity} onChange={e => setGranularity(e.target.value)}>
-              <option value="quarterly">Quarterly</option>
-              <option value="monthly">Monthly</option>
-            </select>
-          </div>
-          <div>
-            <label className="ca-label">Margin</label>
-            <select className="ca-select" value={includeMargin ? 'yes' : 'no'}
-              onChange={e => setIncludeMargin(e.target.value === 'yes')}>
-              <option value="yes">With Margin</option>
-              <option value="no">Without Margin</option>
-            </select>
-          </div>
-          <div>
-            <label className="ca-label">Volume Projection</label>
-            <select className="ca-select" value={volumeProjection} onChange={e => setVolumeProjection(e.target.value)}>
-              <option value="flat">Flat (Last Known)</option>
-              <option value="seasonal">Seasonal (YoY)</option>
-            </select>
-          </div>
+      {/* Settings for the figures below */}
+      <div className="pt-filters">
+        <div>
+          <label className="ca-label" htmlFor="sq-gran">Granularity</label>
+          <select id="sq-gran" className="ca-select" value={granularity} onChange={e => setGranularity(e.target.value)}>
+            <option value="quarterly">Quarterly</option>
+            <option value="monthly">Monthly</option>
+          </select>
         </div>
-      </div>
-
-      {/* Volume upload */}
-      <div style={{ marginBottom: 16 }}>
-        <FileUpload endpoint={`/api/volumes/${costModelId}/upload`} onSuccess={fetchSqueeze} />
+        <div>
+          <label className="ca-label" htmlFor="sq-margin">Margin</label>
+          <select id="sq-margin" className="ca-select" value={includeMargin ? 'yes' : 'no'}
+            onChange={e => setIncludeMargin(e.target.value === 'yes')}>
+            <option value="yes">With margin</option>
+            <option value="no">Without margin</option>
+          </select>
+        </div>
+        <div>
+          <label className="ca-label" htmlFor="sq-vol">Volume projection</label>
+          <select id="sq-vol" className="ca-select" value={volumeProjection} onChange={e => setVolumeProjection(e.target.value)}>
+            <option value="flat">Flat (last known)</option>
+            <option value="seasonal">Seasonal (year on year)</option>
+          </select>
+        </div>
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14, marginBottom: 16 }}>
+      <div className="pt-kpis">
         <div className="ca-metric">
-          <div className="ca-metric-lbl">Cumulative Impact</div>
+          <div className="ca-metric-lbl">Cumulative impact</div>
           <div className="ca-metric-val" style={{ color: cumulative_impact > 0 ? 'var(--accent2)' : 'var(--accent)' }}>
             {fmtSignedMoney(cumulative_impact, currency, { decimals: 0 })}
           </div>
         </div>
         <div className="ca-metric">
-          <div className="ca-metric-lbl">Total Volume</div>
+          <div className="ca-metric-lbl">Total volume</div>
           <div className="ca-metric-val">{total_volume.toLocaleString('en-US')} {unit}</div>
         </div>
         <div className="ca-metric">
-          <div className="ca-metric-lbl">Ref Cost</div>
+          <div className="ca-metric-lbl">Base price</div>
           <div className="ca-metric-val" style={{ color: 'var(--accent)' }}>{fmtMoney(reference_cost, currency)}</div>
         </div>
       </div>
 
       {/* Evolution chart */}
       <div className="ca-card" style={{ marginBottom: 16 }}>
-        <div className="ca-card-title">Price Evolution</div>
+        <div className="ca-card-title">Price paid vs should-cost</div>
         <div className="ca-scroll-x">
           <EvoChart periods={periodLabels} theoretical={theoretical} actual={actual} refCost={reference_cost} currencySymbol={sym} />
         </div>
@@ -132,7 +125,7 @@ export default function Squeeze() {
 
       {/* Impact bar chart */}
       <div className="ca-card" style={{ marginBottom: 16 }}>
-        <div className="ca-card-title">Financial Impact by Period</div>
+        <div className="ca-card-title">Impact by period</div>
         <div className="ca-scroll-x" style={{ padding: '12px 0' }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 120 }}>
             {impactBars.map((p, i) => {
@@ -155,14 +148,15 @@ export default function Squeeze() {
             })}
           </div>
         </div>
-        <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4 }}>
-          Green = supplier undercharging (squeeze), Red = supplier overcharging (desqueeze)
+        <div className="pt-legend">
+          <span><i style={{ background: 'var(--accent2)' }} />Paid above should-cost</span>
+          <span><i style={{ background: 'var(--accent)' }} />Paid below should-cost</span>
         </div>
       </div>
 
       {/* Detail table */}
       <div className="ca-card">
-        <div className="ca-card-title">Detail Table</div>
+        <div className="ca-card-title">By period</div>
         <div className="ca-scroll-x ca-scroll-x--full">
           <table className="ca-table">
             <thead>
@@ -173,11 +167,11 @@ export default function Squeeze() {
             </thead>
             <tbody>
               <tr>
-                <td>Theoretical</td>
+                <td>Should-cost</td>
                 {periods.map((p, i) => <td key={i} className="center" style={{ color: 'var(--accent)' }}>{fmtMoney(p.theoretical, currency)}</td>)}
               </tr>
               <tr style={{ background: 'var(--success-bg-soft)' }}>
-                <td>Actual</td>
+                <td>Price paid</td>
                 {periods.map((p, i) => <td key={i} className="center" style={{ color: 'var(--accent4)' }}>{p.actual !== null ? fmtMoney(p.actual, currency) : '\u2014'}</td>)}
               </tr>
               <tr>

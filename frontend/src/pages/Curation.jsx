@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
 import { useToast } from '../components/Toast';
@@ -243,11 +243,11 @@ function TrustQueue({ teamId }) {
                           <span className="ca-badge" style={{
                             marginLeft: 4, background: 'var(--surface2)',
                             color: 'var(--muted)', fontSize: 9,
-                          }}>fork</span>
+                          }}>copy</span>
                         )}
                       </td>
                       <td>
-                        <button onClick={() => navigate('/formulas')}
+                        <button onClick={() => navigate('/staff/recipes')}
                           style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer',
                                    color: 'var(--accent4)', textAlign: 'left' }}>
                           {r.template_name || '—'}
@@ -679,16 +679,42 @@ function DimensionQueue({ teamId }) {
 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
 
+/* Three queues read through a team's permissions (the endpoints take a
+ * team_id). Staff with no active team see this instead of an empty queue;
+ * Stale content and News profiles need no team. */
+const TEAM_TABS = ['trust', 'editorial', 'dimensions'];
+
+function NeedsTeam() {
+  return (
+    <div className="ca-card st-note">
+      <div className="st-note-title">This queue needs an active team</div>
+      <p>
+        It reads through a team&apos;s permissions. Pick a team with the team switch at the top, or join or
+        create one on the Team page. Stale content works without one.
+      </p>
+      <Link to="/team" className="ca-btn ca-btn-ghost ca-btn-sm">Go to the Team page</Link>
+    </div>
+  );
+}
+
 export default function Curation() {
   const { activeTeamId } = useAuth();
-  const [tab, setTab] = useState('trust');
+  // The tab lives in the URL (?tab=), so the Staff menu and Overview can link
+  // straight to a queue, and Back returns to the previous one.
+  const [searchParams, setSearchParams] = useSearchParams();
   // News profiles (SCRUM-213) are behind a preview flag: the tab only appears
-  // for the people the server lists in NEWS_PREVIEW_EMAILS.
-  const [newsEnabled, setNewsEnabled] = useState(false);
+  // for the people the server lists in NEWS_PREVIEW_EMAILS. null = not known
+  // yet, so ?tab=news waits for the answer instead of falling back at once.
+  const [newsEnabled, setNewsEnabled] = useState(null);
   useEffect(() => {
-    api.get('/api/news/enabled').then(({ data }) => setNewsEnabled(!!data.enabled)).catch(() => {});
+    api.get('/api/news/enabled').then(({ data }) => setNewsEnabled(!!data.enabled)).catch(() => setNewsEnabled(false));
   }, []);
   const tabs = TABS.filter(t => t.key !== 'news' || newsEnabled);
+  const defaultTab = activeTeamId ? 'trust' : 'stale';
+  const asked = searchParams.get('tab');
+  const tab = tabs.some(t => t.key === asked) || (asked === 'news' && newsEnabled === null) ? asked : defaultTab;
+  const setTab = (t) => setSearchParams(t === defaultTab ? {} : { tab: t });
+  const waitsForTeam = TEAM_TABS.includes(tab) && !activeTeamId;
 
   return (
     <div className="ca-page ca-fade-in">
@@ -701,16 +727,17 @@ export default function Curation() {
 
       <div style={{ display: 'flex', gap: 6, margin: '14px 0', flexWrap: 'wrap' }}>
         {tabs.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
+          <button key={t.key} onClick={() => setTab(t.key)} aria-pressed={tab === t.key}
             className={`ca-btn ca-btn-sm ${tab === t.key ? 'ca-btn-primary' : 'ca-btn-ghost'}`}>
             {t.label}
           </button>
         ))}
       </div>
 
-      {tab === 'trust' && <TrustQueue teamId={activeTeamId} />}
-      {tab === 'editorial' && <EditorialQueue teamId={activeTeamId} />}
-      {tab === 'dimensions' && <DimensionQueue teamId={activeTeamId} />}
+      {waitsForTeam && <NeedsTeam />}
+      {!waitsForTeam && tab === 'trust' && <TrustQueue teamId={activeTeamId} />}
+      {!waitsForTeam && tab === 'editorial' && <EditorialQueue teamId={activeTeamId} />}
+      {!waitsForTeam && tab === 'dimensions' && <DimensionQueue teamId={activeTeamId} />}
       {tab === 'stale' && <StaleQueue />}
       {tab === 'news' && newsEnabled && <NewsProfilesTab />}
     </div>

@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
+import { useJourney } from '../../journeys/JourneyContext';
 import api, { formatApiError } from '../../api';
 import {
   DetailHeader, Tabs, TabPanel, useTabParam, StatusBadge, KraljicBadge, EmptyState, ErrorState,
@@ -12,10 +13,17 @@ import SpendTab from './tabs/SpendTab';
 import OpportunitiesTab from './tabs/OpportunitiesTab';
 import ActionsTab from './tabs/ActionsTab';
 import '../../styles/strategy.css';
+import './strategy-r1.css';
 
 /* One strategy category (a playbook) for the active team: a short sticky
  * header (name, Kraljic position, status and owner, the four tabs), then the
  * team's products in the category as a strip that scrolls with the page.
+ *
+ * Restore round (R1): the staging design (4b5f765) — Strategic Analysis,
+ * Spend Analysis, Opportunities, Actions Management, in that order — with the
+ * later fixes kept: product chips open the product's page in the portfolio,
+ * the money uses the two named figures, the one-page plan is "Export plan"
+ * on Actions Management. Tab ids are unchanged, so old ?tab= links work.
  * Data: GET /api/strategy/categories/{slug}?team_id=. */
 
 const TAB_IDS = ['analysis', 'spend', 'opportunities', 'actions'];
@@ -46,13 +54,15 @@ function StartButton({ slug, teamId, onAdopted }) {
 }
 
 /* The team's products in this category: a strip at the top of the body, so
- * the sticky header stays one row plus the tabs. */
-function ProductChips({ products = [], catalogueCount }) {
+ * the sticky header stays one row plus the tabs. A chip opens the product's
+ * page in the portfolio (its largest line, with a way back here); a product
+ * with no line yet opens its Library card. */
+function ProductChips({ products = [], catalogueCount, from }) {
   if (!products.length) {
     return (
       <div className="st-products-strip">
         <span className="ix-muted ix-small">
-          None of your portfolio products are on this category&apos;s product lines
+          No portfolio product is on this category&apos;s product lines
           {catalogueCount ? ` (${fmt.plural(catalogueCount, 'catalogue product')} are)` : ''}.
         </span>
       </div>
@@ -60,10 +70,11 @@ function ProductChips({ products = [], catalogueCount }) {
   }
   return (
     <div className="st-products-strip">
-      <span className="st-products-label">Your products · {products.length}</span>
+      <span className="st-products-label">Products · {products.length}</span>
       {products.map((p) => (
-        <Link key={p.product_id} className="st-product-chip"
-          to={p.pid ? `/intelligence/products/${encodeURIComponent(p.pid)}` : '/products'}
+        <Link key={p.product_id} className="st-product-chip" state={p.home_cost_model_id ? { from } : undefined}
+          to={p.home_cost_model_id ? `/portfolio/${p.home_cost_model_id}`
+            : p.pid ? `/intelligence/products/${encodeURIComponent(p.pid)}` : '/portfolio'}
           title={[p.pid, p.template_name, p.line_name].filter(Boolean).join(' · ') || undefined}>
           {p.name}
         </Link>
@@ -93,10 +104,18 @@ export default function StrategyCategoryPage() {
   const { activeTeamId } = useAuth();
   const [tab, setTab] = useTabParam(TAB_IDS);
   const pageRef = useRef(null);
-  const { data, error, status, loading, reload, setData } = useApi(
-    activeTeamId && slug ? `/api/strategy/categories/${encodeURIComponent(slug)}` : null,
-    { team_id: activeTeamId },
-  );
+  const url = activeTeamId && slug ? `/api/strategy/categories/${encodeURIComponent(slug)}` : null;
+  const { data, error, status, loading, reload, setData } = useApi(url, { team_id: activeTeamId });
+
+  // A quiet re-read after a custom opportunity is added or deleted (the tab count), without
+  // the loading state a reload would show: the open tab keeps its place.
+  const refresh = useCallback(async () => {
+    if (!url) return;
+    try {
+      const res = await api.get(url, { params: { team_id: activeTeamId } });
+      setData(res.data);
+    } catch { /* the counts stay as they were; the tab shows its own error */ }
+  }, [url, activeTeamId, setData]);
 
   const tabs = [
     { id: 'analysis', label: 'Strategic Analysis' },
@@ -107,6 +126,18 @@ export default function StrategyCategoryPage() {
 
   const notFound = !!error && status === 404;
   useHeaderHeightVar(pageRef, !notFound);
+
+  // The home's first-week list ticks from real visits (no UI here): Spend
+  // Analysis ticks "see where you stand", Strategic Analysis "read the market".
+  const { journeyKey, onboarding, markOnboarding } = useJourney();
+  const loaded = !!data && data.playbook_slug === slug;
+  useEffect(() => {
+    if (!loaded || journeyKey !== 'strategic_view') return;
+    const step = tab === 'spend' ? 'stand' : tab === 'analysis' ? 'market' : null;
+    if (step && !(onboarding?.done || []).includes(step)) markOnboarding({ doneStep: step });
+    // Keyed on the visit (tab, category), not on the prefs this write changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, slug, loaded, journeyKey]);
 
   if (notFound) {
     return (
@@ -154,13 +185,14 @@ export default function StrategyCategoryPage() {
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else {
+    const from = { to: `/strategy/${encodeURIComponent(slug)}`, label: data.name };
     body = (
       <>
-        <ProductChips products={data.team_products} catalogueCount={data.catalogue_products?.length} />
+        <ProductChips products={data.team_products} catalogueCount={data.catalogue_products?.length} from={from} />
         {!adopted && (
           <div className="ix-callout info st-notadopted" role="note">
             <strong>Not started.</strong>{' '}
-            The analysis and the playbook are here to read. Start the strategy to save objectives,
+            The analysis and the playbook can be read. Starting the strategy saves objectives,
             opportunity scores and actions for {data.name}.
           </div>
         )}
@@ -171,10 +203,10 @@ export default function StrategyCategoryPage() {
           <SpendTab slug={slug} teamId={activeTeamId} category={data} />
         </TabPanel>
         <TabPanel id="opportunities" active={tab} idBase="strategy">
-          <OpportunitiesTab slug={slug} teamId={activeTeamId} />
+          <OpportunitiesTab slug={slug} teamId={activeTeamId} onChanged={refresh} />
         </TabPanel>
         <TabPanel id="actions" active={tab} idBase="strategy">
-          <ActionsTab slug={slug} teamId={activeTeamId} />
+          <ActionsTab slug={slug} teamId={activeTeamId} categoryName={data.name} />
         </TabPanel>
       </>
     );

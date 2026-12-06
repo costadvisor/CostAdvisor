@@ -70,8 +70,9 @@ function ThreadsPanel({ canned }) {
   const visible = statusFilter === 'all' ? threads : threads.filter(t => t.status === statusFilter);
 
   return (
-    <div style={{ display: 'flex', gap: 16 }}>
-      <div style={{ width: 320, flexShrink: 0 }}>
+    // Wraps on a phone: the thread list goes above the open thread.
+    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+      <div style={{ width: 320, maxWidth: '100%', flexShrink: 0 }}>
         <select className="ca-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
                 style={{ marginBottom: 10, width: '100%' }}>
           <option value="all">All statuses</option>
@@ -99,7 +100,7 @@ function ThreadsPanel({ canned }) {
         ))}
       </div>
 
-      <div style={{ flex: 1 }}>
+      <div style={{ flex: '1 1 320px', minWidth: 0 }}>
         {!selected ? (
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>Select a thread.</div>
         ) : (

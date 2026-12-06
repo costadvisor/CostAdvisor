@@ -111,7 +111,7 @@
 .ixc-cat-row.is-open td { background: var(--surface2); border-bottom-color: transparent; }
 .ixc-cat-row { scroll-margin-top: calc(var(--ix-sticky-top) + 190px); }
 .ixc-code {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px; font-weight: 600; color: var(--text-secondary); letter-spacing: .2px;
 }
 .ixc-chev-btn {
@@ -172,7 +172,7 @@ a.ixc-line-name:focus-visible { outline: 2px solid var(--accent); outline-offset
 .ixc-prod:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ixc-prod-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .ixc-prod-code {
-  flex-shrink: 0; font-family: 'JetBrains Mono', ui-monospace, monospace;
+  flex-shrink: 0; font-family: var(--font-mono);
   font-size: 9.5px; color: var(--muted); letter-spacing: .2px;
 }
 .ixc-why {

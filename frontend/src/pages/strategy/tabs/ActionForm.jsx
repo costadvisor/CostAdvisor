@@ -13,11 +13,22 @@ import { ACTION_STATUSES, leverKey } from './OppShared';
 
 const EMPTY = {
   lever: '', title: '', description: '', assignee: '', start: '', due: '', status: 'Not started', pct: 0,
+  concerns: '',
 };
+
+/* What an action concerns — one line bought (a product from
+   one supplier for one site: its cost model) or a supplier on its own.
+   Encoded in one select value: `cm:<cost model id>` or `sup:<supplier id>`. */
+function concernsOf(a) {
+  if (a?.cost_model_id) return `cm:${a.cost_model_id}`;
+  if (a?.supplier_id) return `sup:${a.supplier_id}`;
+  return '';
+}
 
 function fromAction(a, fixedLever) {
   if (!a) return { ...EMPTY, lever: fixedLever ? leverKey(fixedLever) : '' };
   return {
+    concerns: concernsOf(a),
     lever: a.lever_id != null ? `a${a.lever_id}` : a.custom_lever_id ? `c${a.custom_lever_id}` : '',
     title: a.title || '',
     description: a.description || '',
@@ -31,7 +42,11 @@ function fromAction(a, fixedLever) {
 
 export function actionBody(v) {
   const lever = v.lever || '';
+  const c = v.concerns || '';
   return {
+    // Always sent, so an edit keeps (or clears) what the action concerns.
+    cost_model_id: c.startsWith('cm:') ? c.slice(3) : null,
+    supplier_id: c.startsWith('sup:') ? Number(c.slice(4)) : null,
     title: v.title.trim(),
     description: v.description.trim() || null,
     lever_id: lever.startsWith('a') ? Number(lever.slice(1)) : null,
@@ -45,7 +60,7 @@ export function actionBody(v) {
 }
 
 export default function ActionForm({
-  levers, fixedLever, members = [], initial, onSubmit, onCancel, submitLabel = 'Add action',
+  levers, fixedLever, members = [], lines = [], initial, onSubmit, onCancel, submitLabel = 'Add action',
   variant = 'dialog', autoFocus = true,
 }) {
   const [v, setV] = useState(() => fromAction(initial, fixedLever));
@@ -80,6 +95,43 @@ export default function ActionForm({
   const id = (k) => `${uid}-${k}`;
   const inline = variant === 'inline';
 
+  // The category's lines bought, and its suppliers once each.
+  const suppliers = [];
+  const seenSup = new Set();
+  lines.forEach((ln) => {
+    if (ln.supplier_id && !seenSup.has(ln.supplier_id)) {
+      seenSup.add(ln.supplier_id);
+      suppliers.push({ id: ln.supplier_id, name: ln.supplier });
+    }
+  });
+  const known = !v.concerns || v.concerns.startsWith('cm:')
+    ? lines.some((ln) => `cm:${ln.cost_model_id}` === v.concerns) || !v.concerns
+    : suppliers.some((sp) => `sup:${sp.id}` === v.concerns);
+  const concernsField = (
+    <div className={`so-field ${inline ? 'so-span-2' : 'so-span-2'}`}>
+      <label htmlFor={id('concerns')}>What it concerns</label>
+      <select id={id('concerns')} className="ix-select so-wide" value={v.concerns} onChange={set('concerns')}>
+        <option value="">Nothing specific (the whole category)</option>
+        {!known && <option value={v.concerns}>{initial?.about ? [initial.about.product, initial.about.supplier].filter(Boolean).join(' · ') : 'Set elsewhere'}</option>}
+        {lines.length > 0 && (
+          <optgroup label="A product line (product · supplier · site)">
+            {lines.map((ln) => (
+              <option key={ln.cost_model_id} value={`cm:${ln.cost_model_id}`}>
+                {[ln.product, ln.supplier || 'no supplier', ln.site].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {suppliers.length > 0 && (
+          <optgroup label="A supplier, all its lines">
+            {suppliers.map((sp) => <option key={sp.id} value={`sup:${sp.id}`}>{sp.name}</option>)}
+          </optgroup>
+        )}
+      </select>
+      <span className="so-field-hint">Sets the page the action links to: negotiation brief, product page or producers.</span>
+    </div>
+  );
+
   return (
     <form className={`so-aform${inline ? ' is-inline' : ''}`} onSubmit={submit} noValidate>
       {levers && (
@@ -102,6 +154,7 @@ export default function ActionForm({
         <input id={id('title')} className="ix-input so-wide" value={v.title} onChange={set('title')}
           placeholder="e.g. Ask the supplier for an index-linked offer" autoFocus={autoFocus} maxLength={300} />
       </div>
+      {!inline && concernsField}
       {!inline && (
         <div className="so-field so-span-2">
           <label htmlFor={id('desc')}>Description</label>
@@ -143,6 +196,7 @@ export default function ActionForm({
             value={v.pct} onChange={set('pct')} />
         </div>
       )}
+      {inline && concernsField}
       <div className={`so-aform-foot${inline ? '' : ' so-span-2'}`}>
         {error && <span className="so-form-error" role="alert">{error}</span>}
         <span className="ix-spacer" />

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import EvoChart from '../components/EvoChart';
+import ProductToolsHeader from './costtools/ProductToolsHeader';
 import { PIE_COLORS, INCOTERMS } from '../utils/constants';
 import api, { formatApiError } from '../api';
 import exportCsv from '../utils/exportCsv';
@@ -21,7 +22,6 @@ function generateQuarterOptions(minY, minQ, maxY, maxQ) {
 
 export default function Evolution() {
   const { costModelId } = useParams();
-  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -126,7 +126,7 @@ export default function Evolution() {
     }
   };
 
-  if (loading && !data) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading...</div>;
+  if (loading && !data) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading…</div>;
   if (error) return <div className="ca-page" style={{ color: 'var(--accent2)' }}>Error: {error}</div>;
   if (!data) return null;
 
@@ -156,59 +156,53 @@ export default function Evolution() {
 
   return (
     <div className="ca-page ca-fade-in">
-      <nav style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center' }}>
-        <button className="ca-btn-link" style={{ fontSize: 11 }} onClick={() => navigate('/dashboard')}>Dashboard</button>
-        <span>›</span>
-        <button className="ca-btn-link" style={{ fontSize: 11 }} onClick={() => navigate(`/cost-models/${costModelId}`)}>{product_name}</button>
-        <span>›</span>
-        <span>Evolution</span>
-      </nav>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <div className="ca-h1">Cost Evolution</div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}`)}>View Model</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/pricing`)}>Pricing</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/negotiate/${costModelId}`)}>Brief</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/squeeze`)}>Squeeze</button>
+      <ProductToolsHeader
+        costModelId={costModelId}
+        productName={product_name}
+        current="evolution"
+        title="Cost evolution"
+        subtitle={(
+          <>
+            {[product_name, supplier_name, region,
+              incoterm ? `${incoterm}${named_place ? ` ${named_place}` : ''}` : null,
+              `Base ${fmtMoney(reference_cost, currency)}`].filter(Boolean).join(' · ')}
+            {normalized_to_incoterm && (
+              <span className="ca-badge" style={{ marginLeft: 8, background: 'var(--warn-bg)', color: 'var(--accent3)' }}>
+                Shown as {normalized_to_incoterm}
+              </span>
+            )}
+          </>
+        )}
+        actions={(
           <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => exportCsv(
             `evolution_${product_name}.csv`,
-            ['Period', 'Should-Cost', 'Actual', 'Gap', 'Gap %'],
+            ['Period', 'Should-cost', 'Price paid', 'Gap', 'Gap %'],
             periods.map(p => [p.period, p.theoretical, p.actual, p.gap, p.gap_pct])
           )}>Export CSV</button>
-        </div>
-      </div>
+        )}
+      />
       {!hasAnyActual && (
-        <div style={{ background: 'var(--accent-dim)', border: '1px solid var(--accent)', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: 'var(--accent)' }}>
-          No actual prices yet — add them in the{' '}
-          <button className="ca-btn-link" onClick={() => navigate(`/cost-models/${costModelId}/pricing`)}>
-            Pricing tab
-          </button>{' '}
-          to see the gap against your should-cost.
+        <div className="pt-banner is-info">
+          No prices paid recorded.{' '}
+          <Link className="ca-btn-link" to={`/cost-models/${costModelId}/pricing`}>Add prices paid</Link>
+          {' '}to show the gap to should-cost.
         </div>
       )}
       {gapComponents.length > 0 && (
-        <div style={{ background: 'var(--warn-bg)', border: '1px solid var(--accent3)', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: 'var(--accent3)' }}>
-          No index data{gapPeriodText ? ` in ${gapPeriodText}` : ''} for: <strong>{gapComponents.join(', ')}</strong>. Those quarters use the base-period value as a fallback
-          {gapPeriods.length > 0 && gapPeriods.length < periods.length ? ' — pick a later start to leave them out.' : '.'}{' '}
-          <button className="ca-btn-link" onClick={() => navigate('/index-library')}>Index Library →</button>
+        <div className="pt-banner is-warn">
+          No index data{gapPeriodText ? ` in ${gapPeriodText}` : ''} for: <strong>{gapComponents.join(', ')}</strong>. Those quarters use the base-period value
+          {gapPeriods.length > 0 && gapPeriods.length < periods.length ? '; a later start leaves them out.' : '.'}{' '}
+          <Link className="ca-btn-link" to="/index-library">Indexes</Link>
         </div>
       )}
-      <p className="ca-subtitle">
-        {product_name}{supplier_name ? ` · ${supplier_name}` : ''} · {region}{incoterm ? ` · ${incoterm}${named_place ? ' ' + named_place : ''}` : ''} · Ref: {fmtMoney(reference_cost, currency)}
-        {normalized_to_incoterm && (
-          <span style={{ marginLeft: 8, padding: '2px 8px', background: 'var(--accent3)', color: '#fff', borderRadius: 4, fontSize: 10, textTransform: 'uppercase' }}>
-            normalized to {normalized_to_incoterm}
-          </span>
-        )}
-      </p>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
+      <div className="pt-kpis">
         <div className="ca-metric">
-          <div className="ca-metric-lbl">Latest Should-Cost</div>
+          <div className="ca-metric-lbl">Should-cost{periodLabels.length ? `, ${periodLabels[periodLabels.length - 1]}` : ''}</div>
           <div className="ca-metric-val" style={{ color: 'var(--accent)' }}>{fmtMoney(theoretical[theoretical.length - 1], currency)}</div>
         </div>
         <div className="ca-metric">
-          <div className="ca-metric-lbl">Gap (Actual - Should-Cost)</div>
+          <div className="ca-metric-lbl">Gap: price paid − should-cost</div>
           <div className="ca-metric-val" style={{ color: lastActualPeriod?.gap > 0 ? 'var(--accent2)' : 'var(--accent)' }}>
             {lastActualPeriod ? fmtSignedMoney(lastActualPeriod.gap, currency, { scale: lastActualPeriod.theoretical }) : '\u2014'}
           </div>
@@ -219,13 +213,14 @@ export default function Evolution() {
       </div>
 
       <div className="ca-card" style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div className="ca-card-title" style={{ margin: 0 }}>Evolution Chart</div>
+        <div className="pt-card-head">
+          <div className="ca-card-title">Price paid vs should-cost</div>
           {quarterOpts.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <select
                 className="ca-select"
                 style={{ fontSize: 11, padding: '4px 8px', width: 'auto' }}
+                aria-label="From quarter"
                 value={fromYear && fromQuarter ? `${fromYear}-${fromQuarter}` : ''}
                 onChange={e => onChangeFrom(e.target.value)}
               >
@@ -237,6 +232,7 @@ export default function Evolution() {
               <select
                 className="ca-select"
                 style={{ fontSize: 11, padding: '4px 8px', width: 'auto' }}
+                aria-label="To quarter"
                 value={toYear && toQuarter ? `${toYear}-${toQuarter}` : ''}
                 onChange={e => onChangeTo(e.target.value)}
               >
@@ -247,20 +243,22 @@ export default function Evolution() {
               <select
                 className="ca-select"
                 style={{ fontSize: 11, padding: '4px 8px', width: 'auto' }}
+                aria-label="Formula"
                 value={formulaMode}
                 onChange={e => setFormulaMode(e.target.value)}
               >
-                <option value="active">Active Model</option>
-                <option value="versioned">Versioned</option>
+                <option value="active">Current formula</option>
+                <option value="versioned">Formula of each quarter</option>
               </select>
               <select
                 className="ca-select"
                 style={{ fontSize: 11, padding: '4px 8px', width: 'auto' }}
                 value={showAsIncoterm}
                 onChange={e => setShowAsIncoterm(e.target.value)}
-                title="Normalize displayed prices to a target Incoterm"
+                aria-label="Incoterm"
+                title="Show prices at another Incoterm"
               >
-                <option value="">As-quoted</option>
+                <option value="">As quoted</option>
                 {INCOTERMS.map(t => <option key={t} value={t}>Show as {t}</option>)}
               </select>
             </div>
@@ -268,7 +266,7 @@ export default function Evolution() {
         </div>
         {periods.length < 2 && (
           <div style={{ fontSize: 12, color: 'var(--muted)', padding: '24px 0', textAlign: 'center' }}>
-            {periods.length === 1 ? `Only ${periods[0].period} is in range` : 'No quarter is in range'} — the chart needs two quarters. Widen the range above.
+            {periods.length === 1 ? `Only ${periods[0].period} is in range` : 'No quarter is in range'}. The chart needs two quarters.
           </div>
         )}
         <div className="ca-scroll-x">
@@ -285,10 +283,10 @@ export default function Evolution() {
         {/* Legend */}
         <div style={{ display: 'flex', gap: 20, marginTop: 14, fontSize: 11, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ width: 20, height: 2, background: 'var(--accent4)' }} /> Actual
+            <div style={{ width: 20, height: 2, background: 'var(--accent4)' }} /> Price paid
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ width: 20, height: 0, borderTop: '2px dashed var(--accent)' }} /> Should-Cost
+            <div style={{ width: 20, height: 0, borderTop: '2px dashed var(--accent)' }} /> Should-cost
           </div>
           {componentSeries.filter(cs => cs.visible).map((cs, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -301,13 +299,13 @@ export default function Evolution() {
         {componentSeries.length > 0 && (
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', marginRight: 4 }}>Components</span>
+              <span style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', marginRight: 4 }}>Cost lines</span>
               <button
                 className="ca-btn ca-btn-sm ca-btn-ghost"
                 style={{ fontSize: 10, padding: '2px 8px' }}
                 onClick={toggleAll}
               >
-                {anyVisible ? 'Hide All' : 'Show All'}
+                {anyVisible ? 'Hide all' : 'Show all'}
               </button>
               {componentSeries.map((cs) => {
                 const isOn = cs.visible;
@@ -315,11 +313,14 @@ export default function Evolution() {
                   <button
                     key={cs.label}
                     onClick={() => toggleComponent(cs.label)}
+                    aria-pressed={isOn}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 5,
                       padding: '3px 10px', borderRadius: 6, fontSize: 11, cursor: 'pointer',
                       border: `1px solid ${isOn ? cs.color : 'var(--border)'}`,
-                      background: isOn ? `${cs.color}18` : 'transparent',
+                      // The colours are theme tokens (var(--pie-n)): a hex alpha
+                      // suffix made an invalid value, so the tint never showed.
+                      background: isOn ? `color-mix(in srgb, ${cs.color} 10%, transparent)` : 'transparent',
                       color: isOn ? cs.color : 'var(--muted)',
                       transition: 'all .15s',
                     }}
@@ -335,17 +336,17 @@ export default function Evolution() {
       </div>
 
       <div className="ca-card">
-        <div className="ca-card-title">Detail Table</div>
+        <div className="ca-card-title">By quarter</div>
         <div className="ca-scroll-x ca-scroll-x--full">
           <table className="ca-table">
             <thead><tr><th>Metric</th>{periods.map(p => <th key={p.period} className="center">{p.period}</th>)}</tr></thead>
             <tbody>
               <tr style={{ background: 'var(--success-bg-soft)' }}>
-                <td>Actual</td>
+                <td>Price paid</td>
                 {periods.map((p, i) => <td key={i} className="center" style={{ color: 'var(--accent4)', fontWeight: 500 }}>{p.actual !== null ? fmtMoney(p.actual, currency) : '\u2014'}</td>)}
               </tr>
               <tr>
-                <td>Should-Cost</td>
+                <td>Should-cost</td>
                 {periods.map((p, i) => <td key={i} className="center" style={{ color: 'var(--accent)' }}>{fmtMoney(p.theoretical, currency)}</td>)}
               </tr>
               <tr>
@@ -357,7 +358,7 @@ export default function Evolution() {
                 {periods.map((p, i) => <td key={i} className="center" style={{ color: p.gap_pct > 0 ? 'var(--accent2)' : p.gap_pct < 0 ? 'var(--accent)' : 'var(--muted)' }}>{p.gap_pct !== null ? `${p.gap_pct > 0 ? '+' : ''}${p.gap_pct.toFixed(1)}%` : '\u2014'}</td>)}
               </tr>
               {[...componentSeries].filter(cs => cs.visible).reverse().map((cs, i) => (
-                <tr key={cs.label} style={{ background: `${cs.color}08` }}>
+                <tr key={cs.label} style={{ background: `color-mix(in srgb, ${cs.color} 4%, transparent)` }}>
                   <td style={{ color: cs.color }}>{cs.label}</td>
                   {cs.values.map((v, j) => (
                     <td key={j} className="center" style={{ fontSize: 11, color: cs.color }}>

@@ -18,8 +18,12 @@ import '../../../styles/strategy-opps.css';
 
 /* Strategy › category › Opportunities.
  * Objectives (pre-filled from the playbook) → filters → Impact vs Ease chart →
- * the levers grouped by the 8 gemstones. Every edit is the team's overlay on
- * the playbook: saved at once, shown at once, rolled back if the save fails. */
+ * the levers grouped by the 8 lever families. Every edit is the team's overlay
+ * on the playbook: saved at once, shown at once, rolled back if the save fails.
+ *
+ * Restore round (R1): the staging design (4b5f765). Kept from later rounds:
+ * the playbook's "may be out of date" note on a lever, and "what it concerns"
+ * (a line bought or a supplier) on a new action. */
 
 const NO_FILTERS = { gem: '', applies: '', status: '', objective: '' };
 const enc = encodeURIComponent;
@@ -45,7 +49,7 @@ function sameAsDefault(l, field, value) {
   return (value ?? null) === (d[field] ?? null);
 }
 
-export default function OpportunitiesTab({ slug, teamId }) {
+export default function OpportunitiesTab({ slug, teamId, onChanged }) {
   const { addToast } = useToast();
   const confirm = useConfirm();
   const [, setSearchParams] = useSearchParams();
@@ -68,6 +72,8 @@ export default function OpportunitiesTab({ slug, teamId }) {
   const readOnly = !!cat.data && cat.data.playbook_slug === slug && !cat.data.adopted;
   const objList = useMemo(() => (objectives || []).map((o) => ({ code: o.code, type: o.type, desc: o.desc })), [objectives]);
   const objNames = useMemo(() => Object.fromEntries(objList.map((o) => [o.code, o.type])), [objList]);
+  // The category's lines bought, for a new action's "what it concerns".
+  const lines = cat.data?.lines_bought || [];
 
   const [selObj, setSelObj] = useState([]);
   const onSelectedChange = useCallback((codes) => setSelObj((p) => (sameCodes(p, codes) ? p : codes)), []);
@@ -183,7 +189,7 @@ export default function OpportunitiesTab({ slug, teamId }) {
   const resetLever = useCallback(async (lever) => {
     const ok = await confirm({
       title: 'Reset to the playbook?',
-      message: `#${lever.number} goes back to the playbook's applies, ease, impact, status and notes. Your value and notes on it are cleared.`,
+      message: `#${lever.number} goes back to the playbook's applies, ease, impact, status and notes. The team's value and notes on it are cleared.`,
       confirmLabel: 'Reset',
     });
     if (!ok) return;
@@ -212,10 +218,11 @@ export default function OpportunitiesTab({ slug, teamId }) {
       await api.delete(strategyUrl(`/custom-levers/${lever.custom_lever_id}`), { params });
       addToast('Custom opportunity deleted', 'success');
       reloadLevers();
+      onChanged?.();
     } catch (err) {
       addToast(`Delete failed: ${formatApiError(err)}`, 'error');
     }
-  }, [confirm, params, addToast, reloadLevers]);
+  }, [confirm, params, addToast, reloadLevers, onChanged]);
 
   const addAction = useCallback(async (lever, body) => {
     try {
@@ -248,6 +255,7 @@ export default function OpportunitiesTab({ slug, teamId }) {
     pendingSelect.current = data.custom_lever_id;
     addToast(`Custom opportunity #${data.number} added`, 'success');
     reloadLevers();
+    onChanged?.();
   };
 
   const toggleGroup = (code) => setCollapsed((c) => {
@@ -280,9 +288,9 @@ export default function OpportunitiesTab({ slug, teamId }) {
       )}
 
       <div className="so-toolbar" role="group" aria-label="Filter opportunities">
-        <select className="ix-select" aria-label="Gemstone category" value={filters.gem}
+        <select className="ix-select" aria-label="Lever family" value={filters.gem}
           onChange={(e) => setFilters((f) => ({ ...f, gem: e.target.value }))}>
-          <option value="">All Gemstone categories</option>
+          <option value="">All lever families</option>
           {gemMeta.map((g) => <option key={g.code} value={g.code}>{g.name}</option>)}
         </select>
         <select className="ix-select" aria-label="Applies" value={filters.applies}
@@ -375,7 +383,7 @@ export default function OpportunitiesTab({ slug, teamId }) {
                     {g.items.length !== g.all.length && ` of ${g.all.length}`}
                     {` (${applying} applying)`}
                   </span>
-                  {g.match && <span className="so-group-match">· matches your objectives</span>}
+                  {g.match && <span className="so-group-match">· matches the selected objectives</span>}
                   <span className="ix-spacer" />
                   <span className={`so-chev${open ? ' is-open' : ''}`} aria-hidden>▾</span>
                 </button>
@@ -389,6 +397,7 @@ export default function OpportunitiesTab({ slug, teamId }) {
                         selected={selKey === leverKey(l)}
                         objectives={objList}
                         members={members}
+                        lines={lines}
                         onPatch={patchLever}
                         onReset={resetLever}
                         onDelete={deleteLever}

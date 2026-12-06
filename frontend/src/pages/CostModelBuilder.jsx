@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { OVC_ITEMS, RM_ITEMS, PIE_COLORS, INCOTERMS } from '../utils/constants';
 import DonutChart from '../components/DonutChart';
 import IncotermAdjustments from '../components/IncotermAdjustments';
@@ -15,6 +15,8 @@ import IndexCombo from '../components/IndexCombo';
 import { SearchList } from '../components/ProductFormModal';
 import { curSym, fmtMoney, fmtPerUnit } from '../utils/currency';
 import { qLabel, currentQuarter } from '../utils/quarters';
+import ProductToolsHeader from './costtools/ProductToolsHeader';
+import './costtools/builder.css';
 
 // Catalog recipes list their regions as drop codes (`catalog_meta.regions`);
 // the builder's region select uses the app codes they were loaded under
@@ -40,6 +42,15 @@ export default function CostModelBuilder() {
   const [modelLoadError, setModelLoadError] = useState(null);
   // Set by the create below: the new id mounts a fresh builder (App keys it).
   const [justCreated, setJustCreated] = useState(() => Boolean(location.state?.justCreated));
+  // Arrived from Track it (J3) with no price yet: the starting price is the
+  // person's own (a price they consider fair, and the quarter they paid it),
+  // never a placeholder or the recipe's anchor, and the new line opens on its
+  // product home. Contract with TrackItDialog: state { productId, region,
+  // fromTrackIt: true, supplierId }.
+  const trackIt = !costModelId && Boolean(location.state?.fromTrackIt);
+  // Whether the reader may change this model (GET /cost-models/:id can_edit).
+  // A new model is created by someone who reached the builder to create one.
+  const [canEditModel, setCanEditModel] = useState(true);
 
   const [products, setProducts] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -58,7 +69,7 @@ export default function CostModelBuilder() {
   const [unit, setUnit] = useState('t');
 
   // Cost model fields
-  const [supplierId, setSupplierId] = useState('');
+  const [supplierId, setSupplierId] = useState(() => (trackIt && location.state?.supplierId != null ? String(location.state.supplierId) : ''));
   const [newSupplierName, setNewSupplierName] = useState('');
   const [destinationCountry, setDestinationCountry] = useState('');
   const [destinationRegion, setDestinationRegion] = useState('');
@@ -68,7 +79,7 @@ export default function CostModelBuilder() {
   const [incoterm, setIncoterm] = useState('');
 
   // Formula version fields
-  const [basePrice, setBasePrice] = useState(3.0);
+  const [basePrice, setBasePrice] = useState(trackIt ? null : 3.0);
   const [baseYear, setBaseYear] = useState(2024);
   const [baseQuarter, setBaseQuarter] = useState(1);
   const [marginType, setMarginType] = useState('pct');
@@ -93,6 +104,9 @@ export default function CostModelBuilder() {
 
   // Formula template picker / saver
   const [formulaTemplates, setFormulaTemplates] = useState([]);
+  // The reference data (products, suppliers, indexes) has answered, so an
+  // arrival with a product or a recipe to load can look it up.
+  const [refLoaded, setRefLoaded] = useState(false);
   const [showTemplateDropdown, setShowTemplateDropdown] = useState(false);
   // Last catalog template loaded into this model — persisted onto the product
   // at save so future models for it auto-load the same recipe.
@@ -124,49 +138,80 @@ export default function CostModelBuilder() {
       // Full index list — catalog formulas reference commodities that don't
       // carry values yet; filtering to has_data would blank their rows.
       api.get('/api/indexes'),
-      api.get('/api/formulas/', { params: { team_id: activeTeamId } }).catch(() => ({ data: [] })),
       api.get('/api/formulas/can-edit-platform').catch(() => ({ data: { can_edit: false } })),
-    ]).then(([pRes, sRes, iRes, tmplRes, permRes]) => {
+    ]).then(([pRes, sRes, iRes, permRes]) => {
       setProducts(pRes.data);
       setSuppliers(sRes.data);
       setCommodities(iRes.data);
-      setFormulaTemplates(tmplRes.data);
       setCanEditPlatform(permRes.data.can_edit);
+      setRefLoaded(true);
     }).catch(() => setLoadError('Could not load reference data. Try reloading the page.'));
+    // The recipe list (every catalogue recipe, ~2 MB) feeds the picker only.
+    // Nothing else waits for it: a recipe to load on arrival is read by id
+    // when the list has not answered yet.
+    let alive = true;
+    api.get('/api/formulas/', { params: { team_id: activeTeamId } })
+      .then(({ data }) => { if (alive) setFormulaTemplates(data); })
+      .catch(() => { if (alive) setFormulaTemplates([]); });
+    return () => { alive = false; };
   }, [activeTeamId]);
 
-  // Preselect a product when arriving from Portfolio's draft "Complete formula"
-  // action (route state), so completing a draft attaches to the existing product
-  // instead of creating a near-duplicate.
-  useEffect(() => {
-    if (costModelId) return;
-    const pid = location.state?.productId;
-    if (!pid || !products.length) return;
-    const p = products.find(pp => pp.id === pid);
-    if (!p) return;
-    setProductId(p.id);
-    setProductName(p.name);
-    setFormula(p.formula || '');
-    setUnit(p.unit || 'kg');
-    setActiveContent(p.active_content ?? null);
-    // A catalog-linked product auto-loads its recipe at this model's region
-    // (Scrum 58: "creating a product auto-loads the template by formula × region").
-    if (p.formula_template_id && formulaTemplates.length && !autoLoadedTemplateRef.current) {
-      const t = formulaTemplates.find(ft => ft.id === p.formula_template_id);
-      if (t) {
-        autoLoadedTemplateRef.current = true;
-        // A recipe priced only outside the builder's default region (e.g. an
-        // NA-only card) resolves to no lines there: open on a region it covers
-        // (the caller's `state.region` when it is one of them).
-        const covered = (t.catalog_meta?.regions || []).map(c => CATALOG_TO_APP_REGION[c] || c);
-        const wanted = location.state?.region;
-        const r = !covered.length || covered.includes(region) ? region
-          : covered.includes(wanted) ? wanted : covered[0];
-        if (r !== region) setRegion(r);
-        loadTemplateIntoModel(t, r);
-      }
+  // A recipe by id: from the picker's list, or read by id when the list does
+  // not carry it. The list holds listed recipes only, and a group card is
+  // priced by its members, which are never listed on their own, so a product
+  // tracked from a group card links a recipe that only a by-id read opens.
+  const findTemplate = async (id) => {
+    const listed = formulaTemplates.find(ft => ft.id === id);
+    if (listed) return listed;
+    try {
+      const { data } = await api.get(`/api/formulas/${id}`, { params: { team_id: activeTeamId } });
+      return data;
+    } catch {
+      return null;
     }
-  }, [products, formulaTemplates, location.state, costModelId]);
+  };
+
+  // Arrivals with something to start from (route state):
+  //  - Portfolio's draft "Complete formula" or Track it: `productId`, so the
+  //    model attaches to the existing product instead of a near-duplicate;
+  //  - a chemical's Recipe tab ("Use this recipe"): `templateId`, `region`
+  //    and `variant` of the recipe to load, `productName` for a new product,
+  //    and the team's product on that recipe as `productId` when it has one.
+  // A catalog-linked product auto-loads its recipe at this model's region
+  // (Scrum 58: "creating a product auto-loads the template by formula × region").
+  // Runs once, when the reference data has answered: a later change to the
+  // lists (a template saved here) must not overwrite what was typed since.
+  useEffect(() => {
+    if (costModelId || !refLoaded || autoLoadedTemplateRef.current) return;
+    autoLoadedTemplateRef.current = true;
+    const st = location.state || {};
+    const p = st.productId ? products.find(pp => pp.id === st.productId) : null;
+    if (p) {
+      setProductId(p.id);
+      setProductName(p.name);
+      setFormula(p.formula || '');
+      setUnit(p.unit || 'kg');
+      setActiveContent(p.active_content ?? null);
+    } else if (st.templateId && st.productName) {
+      setProductName(st.productName);
+      setUnit('t');
+    }
+    const templateId = st.templateId || p?.formula_template_id;
+    if (!templateId) return;
+    findTemplate(templateId).then(t => {
+      if (!t) return;
+      // A recipe priced only outside the builder's default region (e.g. an
+      // NA-only card) resolves to no lines there: open on a region it covers
+      // (the caller's `state.region` when it is one of them).
+      const covered = (t.catalog_meta?.regions || []).map(c => CATALOG_TO_APP_REGION[c] || c);
+      const wanted = st.region;
+      const r = covered.includes(wanted) ? wanted
+        : !covered.length ? (wanted || region)
+          : covered.includes(region) ? region : covered[0];
+      if (r !== region) setRegion(r);
+      loadTemplateIntoModel(t, r, r === wanted ? st.variant : null);
+    });
+  }, [refLoaded, products, formulaTemplates, location.state, costModelId]);
 
   // Close template dropdown on outside click
   useEffect(() => {
@@ -198,6 +243,7 @@ export default function CostModelBuilder() {
         setCurrency(data.currency);
         setAsOf(data.as_of_year ? { year: data.as_of_year, quarter: data.as_of_quarter } : null);
         setIncoterm(data.incoterm || '');
+        setCanEditModel(data.can_edit !== false);
 
         const currentFv = data.formula_versions?.[0];
         if (currentFv) {
@@ -254,7 +300,7 @@ export default function CostModelBuilder() {
     ? (advancedExpression.trim().length > 0 && basePrice > 0)
     : (totalParts > 0 && componentPool >= 0 && basePrice > 0);
 
-  const compWeight = (c) => totalParts > 0 ? (c.parts / totalParts) * (componentPool / basePrice) : 0;
+  const compWeight = (c) => (totalParts > 0 && basePrice > 0 ? (c.parts / totalParts) * (componentPool / basePrice) : 0);
   const compCost = (c) => totalParts > 0 ? (c.parts / totalParts) * componentPool : 0;
 
   // The live should-cost of a saved model, as Portfolio and the product page
@@ -436,10 +482,17 @@ export default function CostModelBuilder() {
         const { data } = await api.post(`/api/cost-models?team_id=${activeTeamId}`, payload);
         setEditing(false);
         setSnapshot(null);
-        navigate(`/cost-models/${data.id}`, { replace: true, state: { justCreated: true } });
+        if (trackIt) {
+          // The line is the team's now: its product home says so.
+          navigate(`/portfolio/${data.id}`, { replace: true, state: { trackedFrom: location.state?.trackedFrom || location.state?.pid || true } });
+        } else {
+          navigate(`/cost-models/${data.id}`, { replace: true, state: { justCreated: true } });
+        }
       }
     } catch (err) {
-      showAlert({ title: 'Error saving', message: formatApiError(err) });
+      // A refusal (403) already explains itself in the api.js toast and keeps
+      // the person on the page; a second dialog would say it twice.
+      if (err?.response?.status !== 403) showAlert({ title: 'Error saving', message: formatApiError(err) });
     } finally {
       setSaving(false);
     }
@@ -494,14 +547,21 @@ export default function CostModelBuilder() {
   // as simple-mode components (the resolver flattens chained formulas and
   // picks the recipe for this model's region); expression templates keep the
   // existing advanced-mode prefill.
-  const loadTemplateIntoModel = async (t, atRegion = region) => {
+  const loadTemplateIntoModel = async (t, atRegion = region, variant = null) => {
     setShowTemplateDropdown(false);
     try {
+      // `variant`: one recipe of a region priced twice (the Recipe tab's
+      // choice); without it the resolver answers the catalogue's first.
       const res = await api.get(`/api/formulas/${t.id}/resolve`, {
-        params: { team_id: activeTeamId, region: atRegion },
+        params: { team_id: activeTeamId, region: atRegion, variant: variant || undefined },
       });
       const { lines, coverage: cov, region_resolved } = res.data;
-      loadedTemplateIdRef.current = t.id;
+      // The product's recipe link names the chemical (the Library page, its
+      // makers, Strategy all read it), so a team's own copy links the product
+      // to the catalogue recipe it was copied from; the lines loaded here are
+      // the copy's. Linking the copy itself unlinked the product from its
+      // chemical, and removing the copy then left it with no link at all.
+      loadedTemplateIdRef.current = (t.team_id && t.origin_id) ? t.origin_id : t.id;
       if (lines.length > 0) {
         setFormulaMode('simple');
         setShowLandedCost(true);
@@ -528,7 +588,9 @@ export default function CostModelBuilder() {
         setLinkMode(cov?.id ? 'pinned' : null);
         setLinkedTemplateName(t.name);
         if (cov) {
-          if (cov.base_price != null) setBasePrice(cov.base_price);
+          // From Track it the price is the person's own: the recipe's anchor
+          // would read as if they had entered it.
+          if (cov.base_price != null && !trackIt) setBasePrice(cov.base_price);
           if (cov.base_year) { setBaseYear(cov.base_year); setBaseQuarter(cov.base_quarter); }
           if (cov.currency) setCurrency(cov.currency);
         }
@@ -536,9 +598,9 @@ export default function CostModelBuilder() {
           ? ` — pricing from ${region_resolved}` : '';
         addToast(`Loaded ${t.name}${fallback}`, 'success');
         if (cov?.needs_review) {
-          addToast('This recipe is a placeholder pending expert review — treat the number as directional', 'info');
+          addToast('This formula is a placeholder pending expert review. Treat the number as directional.', 'info');
         }
-        if (!cov || cov.base_price == null) {
+        if ((!cov || cov.base_price == null) && !trackIt) {
           addToast('No base price anchor on this formula — set the starting price manually', 'info');
         }
       } else {
@@ -561,7 +623,7 @@ export default function CostModelBuilder() {
       <div className="ca-card" style={{ color: 'var(--accent2)', marginTop: 12 }}>{modelLoadError}</div>
     </div>
   );
-  if (!loaded) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading...</div>;
+  if (!loaded) return <div className="ca-page" style={{ color: 'var(--muted)' }}>Loading…</div>;
 
   const sym = curSym(currency);
   // Every part at the base price's scale, so the split reads like the total
@@ -579,54 +641,53 @@ export default function CostModelBuilder() {
       )}
       {justCreated && (
         <div style={{ background: 'var(--accent-dim)', border: '1px solid var(--accent)', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: 'var(--accent)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>Model created. Next: go to <button className="ca-btn-link" onClick={() => navigate(`/cost-models/${costModelId}/pricing`)}>Pricing</button> to upload actual prices and see the gap.</span>
+          <span>
+            Cost model created. <button className="ca-btn-link" onClick={() => navigate(`/cost-models/${costModelId}/pricing`)}>Add prices paid</button> to
+            show the gap to should-cost.
+          </span>
           <button className="ca-btn-icon" onClick={() => setJustCreated(false)} style={{ marginLeft: 12, fontWeight: 700 }}>✕</button>
         </div>
       )}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <div className="ca-h1">
-          {!costModelId ? 'New Cost Model' : editing ? 'Edit Cost Model' : 'Cost Model'}
+      {trackIt && editing && !(basePrice > 0) && (
+        <div className="ca-card" role="note" style={{ borderColor: 'var(--accent4)', padding: '10px 14px', marginBottom: 12, fontSize: 13 }}>
+          Fair price and its quarter: <b>Total price</b>, <b>Base year</b> and <b>Base quarter</b> below.
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {costModelId && (
-            <>
-              <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/pricing`)}>
-                Pricing
-              </button>
-              <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/evolution`)}>
-                Evolution
-              </button>
-              <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/negotiate/${costModelId}`)}>
-                Brief
-              </button>
-              <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/squeeze`)}>
-                Squeeze
-              </button>
-            </>
-          )}
-          {editing ? (
-            <>
-              {costModelId && (
-                <button className="ca-btn ca-btn-ghost" onClick={cancelEditing}>Cancel</button>
-              )}
-              <button className="ca-btn ca-btn-primary" onClick={save} disabled={saving || !isValid}>
-                {saving ? 'Saving...' : (costModelId ? 'Save' : 'Create')}
-              </button>
-            </>
-          ) : (
-            <button className="ca-btn ca-btn-primary" onClick={startEditing}>Edit</button>
-          )}
+      )}
+      {costModelId && !canEditModel && (
+        <div className="ca-card" role="note" style={{ borderColor: 'var(--accent3)', color: 'var(--accent3)', padding: '10px 14px', marginBottom: 12, fontSize: 12 }}>
+          Read only: this role cannot edit cost models.
         </div>
-      </div>
+      )}
+      {/* The builder is the formula editor behind the product page: the
+          crumb leads back there, the tool row to the product's other tools. */}
+      <ProductToolsHeader
+        costModelId={costModelId}
+        productName={productName}
+        current="model"
+        title={!costModelId ? 'New cost model' : editing ? 'Edit cost model' : 'Cost model'}
+        actions={editing ? (
+          <>
+            {costModelId && (
+              <button className="ca-btn ca-btn-ghost" onClick={cancelEditing}>Cancel</button>
+            )}
+            <button className="ca-btn ca-btn-primary" onClick={save} disabled={saving || !isValid}
+              title={!(basePrice > 0) ? 'Enter the total price first' : undefined}>
+              {saving ? 'Saving…' : (costModelId ? 'Save' : 'Create')}
+            </button>
+          </>
+        ) : canEditModel ? (
+          <button className="ca-btn ca-btn-primary" onClick={startEditing}>Edit</button>
+        ) : null}
+      />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 22, alignItems: 'start' }}>
+      <div className="cmb-grid">
         {/* LEFT COLUMN */}
-        <div>
+        <div className="cmb-col">
           {/* Supplier & Destination */}
           <div className="ca-card" style={{ marginBottom: 16 }}>
-            <div className="ca-card-title">Supplier & Destination</div>
+            <div className="ca-card-title">Supplier and destination</div>
             {editing ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="cmb-2col">
                 <div>
                   <label className="ca-label">Supplier</label>
                   <select className="ca-select" value={supplierId} onChange={e => setSupplierId(e.target.value)}>
@@ -636,20 +697,20 @@ export default function CostModelBuilder() {
                 </div>
                 {!supplierId && (
                   <div>
-                    <label className="ca-label">New Supplier Name</label>
+                    <label className="ca-label">New supplier name</label>
                     <input className="ca-input" value={newSupplierName} onChange={e => setNewSupplierName(e.target.value)} />
                   </div>
                 )}
                 <div>
-                  <label className="ca-label">Destination Country</label>
+                  <label className="ca-label">Destination country</label>
                   <input className="ca-input" value={destinationCountry} onChange={e => setDestinationCountry(e.target.value)} />
                 </div>
                 <div>
-                  <label className="ca-label">Destination Region</label>
+                  <label className="ca-label">Destination region</label>
                   <RegionSelect value={destinationRegion} onChange={setDestinationRegion} includeEmpty />
                 </div>
                 <div>
-                  <label className="ca-label">Producing Region</label>
+                  <label className="ca-label">Producing region</label>
                   <RegionSelect value={region} onChange={setRegion} />
                 </div>
                 <div>
@@ -668,21 +729,21 @@ export default function CostModelBuilder() {
                 </div>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="cmb-2col">
                 <div>
                   <label className="ca-label">Supplier</label>
                   <div style={{ fontSize: 13, padding: '7px 0' }}>{supplierName || '\u2014'}</div>
                 </div>
                 <div>
-                  <label className="ca-label">Destination Country</label>
+                  <label className="ca-label">Destination country</label>
                   <div style={{ fontSize: 13, padding: '7px 0' }}>{destinationCountry || '\u2014'}</div>
                 </div>
                 <div>
-                  <label className="ca-label">Destination Region</label>
+                  <label className="ca-label">Destination region</label>
                   <div style={{ fontSize: 13, padding: '7px 0' }}>{destinationRegion || '\u2014'}</div>
                 </div>
                 <div>
-                  <label className="ca-label">Producing Region</label>
+                  <label className="ca-label">Producing region</label>
                   <div style={{ fontSize: 13, padding: '7px 0' }}>{region}</div>
                 </div>
                 <div>
@@ -734,28 +795,30 @@ export default function CostModelBuilder() {
             </div>
             {editing ? (
               <>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
+                <div className="cmb-3col">
                   <div>
-                    <label className="ca-label">Total Price ({sym}/unit)</label>
+                    <label className="ca-label">Total price ({sym}/unit)</label>
                     {/* NumberInput: a type=number field showed "052" after clearing and typing 52. */}
                     <NumberInput value={basePrice} allowNegative={false}
-                      onChange={v => setBasePrice(v ?? 0)} />
+                      placeholder={trackIt ? 'fair price' : '0'}
+                      aria-invalid={trackIt && !(basePrice > 0) ? true : undefined}
+                      onChange={v => setBasePrice(trackIt ? v : (v ?? 0))} />
                   </div>
                   <div>
-                    <label className="ca-label">Base Year</label>
+                    <label className="ca-label">Base year</label>
                     <select className="ca-select" value={baseYear} onChange={e => setBaseYear(+e.target.value)}>
                       {[2022,2023,2024,2025,2026].map(y => <option key={y} value={y}>{y}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="ca-label">Base Quarter</label>
+                    <label className="ca-label">Base quarter</label>
                     <select className="ca-select" value={baseQuarter} onChange={e => setBaseQuarter(+e.target.value)}>
                       {[1,2,3,4].map(q => <option key={q} value={q}>Q{q}</option>)}
                     </select>
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12, marginBottom: 12 }}>
+                <div className="cmb-incoterm">
                   <div>
                     <label className="ca-label">Incoterm (this version)</label>
                     <select className="ca-select" value={versionIncoterm} onChange={e => setVersionIncoterm(e.target.value)}>
@@ -764,7 +827,7 @@ export default function CostModelBuilder() {
                     </select>
                   </div>
                   <div>
-                    <label className="ca-label">Named Place</label>
+                    <label className="ca-label">Named place</label>
                     <input className="ca-input" placeholder="e.g. Rotterdam, Houston" value={versionNamedPlace}
                       onChange={e => setVersionNamedPlace(e.target.value)} />
                   </div>
@@ -772,7 +835,7 @@ export default function CostModelBuilder() {
 
                 <div className="ca-card" style={{ marginBottom: 12, padding: 10, background: 'var(--bg)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: showLandedCost ? 8 : 0 }}>
-                    <div className="ca-card-title" style={{ fontSize: 11, marginBottom: 0 }}>Landed-Cost Adjustments</div>
+                    <div className="ca-card-title" style={{ fontSize: 11, marginBottom: 0 }}>Landed-cost adjustments</div>
                     {formulaMode === 'advanced' && (
                       <span
                         onClick={() => setShowLandedCost(v => !v)}
@@ -797,7 +860,7 @@ export default function CostModelBuilder() {
                 {formulaMode === 'simple' ? (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <label className="ca-label" style={{ marginBottom: 0 }}>Components</label>
+                      <label className="ca-label" style={{ marginBottom: 0 }}>Cost lines</label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         {sourceCoverageId && (
                           <div style={{ display: 'flex', gap: 0, border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}
@@ -822,7 +885,7 @@ export default function CostModelBuilder() {
                             style={{ fontSize: 10 }}
                             onClick={() => setShowTemplateDropdown(v => !v)}
                           >
-                            Load Catalog Formula ▾
+                            Load catalog formula ▾
                           </button>
                           {showTemplateDropdown && (
                             <div style={{
@@ -837,19 +900,20 @@ export default function CostModelBuilder() {
                         </div>
                       </div>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 60px 80px 90px 30px', gap: 8, marginBottom: 6 }}>
-                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Label</span>
-                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Reference Index</span>
+                    <div className="cmb-comp-edit cmb-comp-head">
+                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Cost line</span>
+                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index</span>
                       <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Parts</span>
                       <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'right' }}>Weight</span>
-                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'right' }}>Est. Cost</span>
+                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'right' }}>Est. cost</span>
                       <span></span>
                     </div>
                     {components.map((c, i) => (
-                      <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 60px 80px 90px 30px', gap: 8, marginBottom: 6, alignItems: 'center' }}>
-                        <input className="ca-input" value={c.label} placeholder="Component label" title={c.label || undefined}
+                      <div key={i} className="cmb-comp-edit">
+                        <input className="ca-input" value={c.label} placeholder="Cost line" title={c.label || undefined}
+                          aria-label={`Cost line ${i + 1}`}
                           onChange={e => updateComp(i, 'label', e.target.value)} style={{ padding: '7px 8px' }} />
-                        <select className="ca-select"
+                        <select className="ca-select" aria-label={`Index of cost line ${i + 1}`}
                           value={c.child_cost_model_id ? `model:${c.child_cost_model_id}` : (c.commodity_name || '')}
                           style={{ fontSize: 11, padding: '7px 8px' }}
                           onChange={e => {
@@ -913,15 +977,15 @@ export default function CostModelBuilder() {
                         <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, textAlign: 'right' }}>
                           {money(compCost(c))}
                         </span>
-                        <button className="ca-btn-danger" onClick={() => removeComp(i)}>x</button>
+                        <button className="ca-btn-danger" onClick={() => removeComp(i)} aria-label={`Remove cost line ${i + 1}`}>×</button>
                       </div>
                     ))}
                     <button className="ca-btn ca-btn-ghost ca-btn-sm" style={{ marginTop: 6, marginBottom: 12 }} onClick={addComp}>
-                      + Add Component
+                      + Add cost line
                     </button>
                     {components.length === 0 && (
                       <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
-                        Add at least one commodity component to enable should-cost calculation.
+                        Add at least one cost line to compute the should-cost.
                       </div>
                     )}
                   </>
@@ -936,7 +1000,7 @@ export default function CostModelBuilder() {
                           style={{ fontSize: 10 }}
                           onClick={() => setShowTemplateDropdown(v => !v)}
                         >
-                          Load Template ▾
+                          Load catalog formula ▾
                         </button>
                         {showTemplateDropdown && (
                           <div style={{
@@ -951,7 +1015,7 @@ export default function CostModelBuilder() {
                       </div>
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 6 }}>
-                      The result is the should-cost directly — embed any margin in the expression. Use square or round brackets.
+                      The result is the should-cost, margin included. Square or round brackets.
                     </div>
                     <textarea
                       className="ca-input"
@@ -963,7 +1027,7 @@ export default function CostModelBuilder() {
                     />
                     <div style={{ display: 'flex', gap: 8, marginTop: 8, marginBottom: 14, alignItems: 'center' }}>
                       <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={detectVars}>
-                        Detect Variables
+                        Detect variables
                       </button>
                       {advancedExpression.trim() && (
                         <button
@@ -971,7 +1035,7 @@ export default function CostModelBuilder() {
                           style={{ fontSize: 10, color: 'var(--accent)' }}
                           onClick={() => setShowSaveTemplate(true)}
                         >
-                          Save as Template
+                          Save as formula
                         </button>
                       )}
                     </div>
@@ -980,7 +1044,7 @@ export default function CostModelBuilder() {
                         <div style={{ display: 'grid', gridTemplateColumns: '90px 90px 1fr 28px', gap: 8, marginBottom: 6 }}>
                           <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Variable</span>
                           <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Type</span>
-                          <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index / Value</span>
+                          <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index / value</span>
                           <span></span>
                         </div>
                         {Object.entries(advancedVars).map(([name, def]) => (
@@ -1010,7 +1074,7 @@ export default function CostModelBuilder() {
                     )}
                     {Object.keys(advancedVars).length === 0 && advancedExpression.trim() && (
                       <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                        Click "Detect Variables" to extract variable names from your expression.
+                        Detect variables reads the names in the expression.
                       </div>
                     )}
                   </div>
@@ -1018,17 +1082,17 @@ export default function CostModelBuilder() {
               </>
             ) : (
               <>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
+                <div className="cmb-3col">
                   <div>
-                    <label className="ca-label">Total Price ({sym}/unit)</label>
+                    <label className="ca-label">Total price ({sym}/unit)</label>
                     <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, padding: '7px 0' }}>{money(basePrice)}</div>
                   </div>
                   <div>
-                    <label className="ca-label">Base Period</label>
+                    <label className="ca-label">Base period</label>
                     <div style={{ fontSize: 13, padding: '7px 0' }}>Q{baseQuarter}-{baseYear}</div>
                   </div>
                   <div>
-                    <label className="ca-label">Pricing Basis</label>
+                    <label className="ca-label">Pricing basis</label>
                     <div style={{ fontSize: 13, padding: '7px 0' }}>
                       {(versionIncoterm || incoterm) ? `${versionIncoterm || incoterm}${versionNamedPlace ? ' ' + versionNamedPlace : ''}` : '—'}
                     </div>
@@ -1046,7 +1110,7 @@ export default function CostModelBuilder() {
                         <div style={{ display: 'grid', gridTemplateColumns: '90px 90px 1fr', gap: 8, marginBottom: 4 }}>
                           <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Variable</span>
                           <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Type</span>
-                          <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index / Value</span>
+                          <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index / value</span>
                         </div>
                         {Object.entries(advancedVars).map(([name, def]) => {
                           const idxName = def.type === 'index'
@@ -1067,14 +1131,14 @@ export default function CostModelBuilder() {
                   </div>
                 ) : (
                   <>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 80px 90px', gap: 8, marginBottom: 6 }}>
-                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Label</span>
-                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Reference Index</span>
+                    <div className="cmb-comp-view cmb-comp-head">
+                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Cost line</span>
+                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Index</span>
                       <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'right' }}>Weight</span>
-                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'right' }}>Est. Cost</span>
+                      <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'right' }}>Est. cost</span>
                     </div>
                     {components.map((c, i) => (
-                      <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 80px 90px', gap: 8, marginBottom: 6, alignItems: 'center' }}>
+                      <div key={i} className="cmb-comp-view">
                         <span style={{ fontSize: 13 }}>{c.label}</span>
                         <span style={{ fontSize: 11, color: 'var(--muted)' }}>
                           {c.child_cost_model_id
@@ -1099,16 +1163,16 @@ export default function CostModelBuilder() {
                 <hr className="ca-sep" />
                 <div className="ca-card-title" style={{ marginTop: 8 }}>Margin</div>
                 {editing ? (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 70px 70px', gap: 12, marginBottom: 12, alignItems: 'flex-end' }}>
+                  <div className="cmb-margin">
                     <div>
                       <label className="ca-label">Type</label>
                       <select className="ca-select" value={marginType} onChange={e => setMarginType(e.target.value)}>
                         <option value="pct">Percentage</option>
-                        <option value="fixed">Fixed Amount</option>
+                        <option value="fixed">Fixed amount</option>
                       </select>
                     </div>
                     <div>
-                      <label className="ca-label">{marginType === 'pct' ? 'Margin %' : `Fixed Amount (${sym})`}</label>
+                      <label className="ca-label">{marginType === 'pct' ? 'Margin %' : `Fixed amount (${sym})`}</label>
                       <NumberInput value={marginValue} allowNegative={false}
                         onChange={v => setMarginValue(v ?? 0)} />
                     </div>
@@ -1119,17 +1183,17 @@ export default function CostModelBuilder() {
                       </div>
                     </div>
                     <div>
-                      <label className="ca-label" style={{ fontSize: 9 }}>Est. Cost</label>
+                      <label className="ca-label" style={{ fontSize: 9 }}>Est. cost</label>
                       <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, textAlign: 'right', padding: '7px 0' }}>
                         {money(marginCost)}
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 70px 70px', gap: 12, marginBottom: 12, alignItems: 'flex-end' }}>
+                  <div className="cmb-margin">
                     <div>
                       <label className="ca-label">Type</label>
-                      <div style={{ fontSize: 13, padding: '7px 0' }}>{marginType === 'pct' ? 'Percentage' : 'Fixed Amount'}</div>
+                      <div style={{ fontSize: 13, padding: '7px 0' }}>{marginType === 'pct' ? 'Percentage' : 'Fixed amount'}</div>
                     </div>
                     <div>
                       <label className="ca-label">Value</label>
@@ -1144,7 +1208,7 @@ export default function CostModelBuilder() {
                       </div>
                     </div>
                     <div>
-                      <label className="ca-label" style={{ fontSize: 9 }}>Est. Cost</label>
+                      <label className="ca-label" style={{ fontSize: 9 }}>Est. cost</label>
                       <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, textAlign: 'right', padding: '7px 0' }}>
                         {money(marginCost)}
                       </div>
@@ -1162,11 +1226,11 @@ export default function CostModelBuilder() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: 'var(--bg)', borderRadius: 8, marginTop: 8 }}>
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>
                 {formulaMode === 'advanced'
-                  ? `Base price anchor: ${money(basePrice)} - should-cost from expression`
-                  : `Components: ${componentPool >= 0 ? money(componentPool) : '—'} + Margin: ${money(marginCost)}`}
+                  ? `Base price: ${money(basePrice)} · should-cost from the expression`
+                  : `Cost lines: ${componentPool >= 0 ? money(componentPool) : '—'} + Margin: ${money(marginCost)}`}
               </span>
               <span style={{
-                fontFamily: "'Syne', sans-serif", fontSize: 16, fontWeight: 700,
+                fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700,
                 color: isValid ? 'var(--accent)' : 'var(--accent2)'
               }}>
                 {money(basePrice)}
@@ -1175,21 +1239,22 @@ export default function CostModelBuilder() {
           </div>
         </div>
 
-        {/* RIGHT COLUMN */}
-        <div>
+        {/* RIGHT COLUMN: the price and its composition. On a phone it comes
+            first (the chart before the tables). */}
+        <div className="cmb-col cmb-right">
           {/* Product. "Family" means the taxonomy family everywhere else, so it
               is shown read-only here and the name is called a name. */}
           <div className="ca-card" style={{ marginBottom: 16 }}>
             <div className="ca-card-title">Product</div>
             {editing ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="cmb-2col">
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label className="ca-label">Product name</label>
                   <input className="ca-input" placeholder="e.g. Activated carbon, coal-based" value={productName}
                     onChange={e => setProductName(e.target.value)} />
                 </div>
                 <div>
-                  <label className="ca-label">Product Reference</label>
+                  <label className="ca-label">Product reference</label>
                   <input className="ca-input" placeholder="e.g. Mineral or Recycled" value={formula} onChange={e => setFormula(e.target.value)} />
                 </div>
                 <div>
@@ -1206,7 +1271,7 @@ export default function CostModelBuilder() {
                 )}
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="cmb-2col">
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label className="ca-label">Product name</label>
                   <div style={{ fontSize: 13, padding: '7px 0', fontWeight: 600 }}>{productName || '\u2014'}</div>
@@ -1218,7 +1283,7 @@ export default function CostModelBuilder() {
                   </div>
                 )}
                 <div>
-                  <label className="ca-label">Product Reference</label>
+                  <label className="ca-label">Product reference</label>
                   <div style={{ fontSize: 13, padding: '7px 0' }}>{formula || '\u2014'}</div>
                 </div>
                 <div>
@@ -1246,13 +1311,13 @@ export default function CostModelBuilder() {
                 <hr className="ca-sep" />
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 20, fontWeight: 700, color: 'var(--accent3)' }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, color: 'var(--accent3)' }}>
                       {componentPool >= 0 ? money(componentPool) : '\u2014'}
                     </div>
-                    <div style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Indexed Cost</div>
+                    <div style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Indexed cost</div>
                   </div>
                   <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 20, fontWeight: 700, color: 'var(--accent2)' }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, color: 'var(--accent2)' }}>
                       {money(marginCost)}
                     </div>
                     <div style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase' }}>Margin</div>
@@ -1261,7 +1326,7 @@ export default function CostModelBuilder() {
               </>
             ) : (
               <div style={{ marginTop: 10, fontSize: 11, color: 'var(--muted)', fontStyle: 'italic' }}>
-                Should-cost computed from expression at runtime.
+                Should-cost computed from the expression.
               </div>
             )}
           </div>
@@ -1269,19 +1334,19 @@ export default function CostModelBuilder() {
           {/* Donut chart — simple mode only; advanced formulas have no component breakdown */}
           {formulaMode === 'simple' ? (
           <div className="ca-card">
-            <div className="ca-card-title">Cost Composition</div>
-            <div style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
+            <div className="ca-card-title">Cost composition</div>
+            <div className="cmb-donut">
               <div style={{ position: 'relative' }}>
                 <DonutChart segments={donutSegs} size={150} />
                 <div style={{
                   position: 'absolute', top: '50%', left: '50%',
                   transform: 'translate(-50%, -50%)', textAlign: 'center', pointerEvents: 'none'
                 }}>
-                  <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 16, fontWeight: 700 }}>100%</div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>100%</div>
                   <div style={{ fontSize: 8, color: 'var(--muted)' }}>TOTAL</div>
                 </div>
               </div>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: '1 1 160px', minWidth: 0 }}>
                 {donutSegs.map((s, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5, fontSize: 11 }}>
                     <div style={{ width: 9, height: 9, borderRadius: 2, flexShrink: 0, background: s.color }} />
@@ -1294,9 +1359,9 @@ export default function CostModelBuilder() {
           </div>
           ) : (
           <div className="ca-card">
-            <div className="ca-card-title">Cost Composition</div>
+            <div className="ca-card-title">Cost composition</div>
             <div style={{ fontSize: 12, color: 'var(--muted)', padding: '4px 0' }}>
-              No breakdown available — the expression evaluates directly to a should-cost value.
+              No breakdown: the expression gives the should-cost directly.
             </div>
           </div>
           )}
@@ -1360,6 +1425,9 @@ export default function CostModelBuilder() {
 // The catalogue is ~1,750 recipes: a scrolling list of all of them in a 300px
 // popover could not be searched. Type a name, code, family or line; with no
 // query the team's own recipes come first. Ranking as ProductFormModal's.
+// Same list as a chemical's Recipe tab in the Library (GET /api/formulas/,
+// which the tab reads narrowed to that chemical), so what the tab shows is
+// what loads here; the footer leads there to browse by chemical.
 const TEMPLATE_PICKER_MAX = 50;
 function TemplatePicker({ templates, onPick }) {
   const [query, setQuery] = useState('');
@@ -1371,14 +1439,15 @@ function TemplatePicker({ templates, onPick }) {
     return [...hits].sort((a, b) => (!!b.team_id - !!a.team_id) || rank(a) - rank(b) || a.name.localeCompare(b.name));
   }, [templates, query]);
   const shown = matches.slice(0, TEMPLATE_PICKER_MAX);
-  const footer = templates.length === 0 ? 'No templates available.'
-    : matches.length === 0 ? 'No recipe matches.'
+  const footer = templates.length === 0 ? 'No formulas available.'
+    : matches.length === 0 ? 'No formula matches.'
       : matches.length > TEMPLATE_PICKER_MAX
         ? `First ${TEMPLATE_PICKER_MAX} of ${matches.length.toLocaleString('en-US')}. Type to narrow.`
         : null;
   return (
+    <>
     <SearchList
-      id="builder-template" label="Catalogue recipes" autoFocus
+      id="builder-template" label="Formulas" autoFocus
       placeholder="Search name, code, family or line…"
       query={query} onQuery={setQuery} items={shown} onPick={onPick} footer={footer}
       renderItem={(t) => (
@@ -1387,13 +1456,17 @@ function TemplatePicker({ templates, onPick }) {
           {t.code && (
             <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--muted)', marginLeft: 6 }}>{t.code}</span>
           )}
-          {t.team_id && <span className="ca-badge" style={{ marginLeft: 6, fontSize: 9 }}>Team</span>}
+          {t.team_id && <span className="ca-badge" style={{ marginLeft: 6, fontSize: 9 }}>Our team</span>}
           <span style={{ fontSize: 10, color: 'var(--muted)', display: 'block' }}>
             {[t.family?.name || t.family_name, t.product_line?.name].filter(Boolean).join(' › ') || t.description || ''}
           </span>
         </>
       )}
     />
+    <div style={{ fontSize: 11, padding: '6px 4px 0', borderTop: '1px solid var(--border)', marginTop: 6 }}>
+      <Link to="/intelligence/products" style={{ color: 'var(--accent)' }}>Browse formulas by product →</Link>
+    </div>
+    </>
   );
 }
 
@@ -1416,7 +1489,7 @@ function SaveTemplateModal({ expression, variables, activeTeamId, canEditPlatfor
         expression,
         variables: Object.keys(variables).length > 0 ? normalizeVarMap(variables) : null,
       });
-      addToast('Saved to Formula Library', 'success');
+      addToast(scope === 'platform' ? 'Saved to the default formulas' : 'Saved as a team formula. It is listed first in Load catalog formula.', 'success');
       onSaved(res.data);
     } catch (e) {
       addToast(e?.response?.data?.detail || 'Save failed', 'error');
@@ -1427,26 +1500,26 @@ function SaveTemplateModal({ expression, variables, activeTeamId, canEditPlatfor
 
   return (
     <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
+      position: 'fixed', inset: 0, background: 'var(--backdrop)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200,
     }}>
-      <div style={{
+      <div role="dialog" aria-modal="true" aria-label="Save as formula" style={{
         background: 'var(--surface)', borderRadius: 12, padding: 28,
-        width: '100%', maxWidth: 440, boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+        width: '100%', maxWidth: 440, boxShadow: 'var(--shadow-popover)',
         margin: '0 16px',
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-          <div style={{ fontSize: 13, fontWeight: 700 }}>Save as Template</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--muted)' }}>✕</button>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>Save as formula</div>
+          <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--muted)' }}>✕</button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label className="ca-label">Name *</label>
-            <input className="ca-input" value={name} onChange={e => setName(e.target.value)} placeholder="Template name" autoFocus />
+            <input className="ca-input" value={name} onChange={e => setName(e.target.value)} placeholder="Formula name" autoFocus />
           </div>
           <div>
             <label className="ca-label">Description</label>
-            <input className="ca-input" value={description} onChange={e => setDescription(e.target.value)} placeholder="Optional description" />
+            <input className="ca-input" value={description} onChange={e => setDescription(e.target.value)} placeholder="Optional" />
           </div>
           {showScopeToggle && (
             <div>
@@ -1514,7 +1587,7 @@ function VersionHistory({ costModelId, editing, currency, onLoadVersion }) {
         style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px' }}
         onClick={() => setOpen(!open)}
       >
-        <span style={{ fontSize: 12, fontWeight: 600 }}>Version History ({versions.length})</span>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>Version history ({versions.length})</span>
         <span style={{ fontSize: 10, transition: 'transform .15s', transform: open ? 'rotate(180deg)' : 'rotate(0)' }}>{'\u25BC'}</span>
       </button>
       {open && (
@@ -1523,9 +1596,9 @@ function VersionHistory({ costModelId, editing, currency, onLoadVersion }) {
             <thead>
               <tr>
                 <th>Quarter</th>
-                <th>Base Price</th>
+                <th>Base price</th>
                 <th>Margin</th>
-                <th>Last Updated</th>
+                <th>Last updated</th>
                 {editing && <th className="center" style={{ width: 90 }}>Actions</th>}
               </tr>
             </thead>
@@ -1549,8 +1622,8 @@ function VersionHistory({ costModelId, editing, currency, onLoadVersion }) {
                           style={{ color: 'var(--accent2)' }}
                           onClick={() => deleteVersion(v)}
                           disabled={versions.length <= 1}
-                          title={versions.length <= 1 ? 'Cannot delete the only version' : 'Delete version'}
-                        >Del</button>
+                          title={versions.length <= 1 ? 'The only version cannot be deleted' : 'Delete version'}
+                        >Delete</button>
                       </div>
                     </td>
                   )}

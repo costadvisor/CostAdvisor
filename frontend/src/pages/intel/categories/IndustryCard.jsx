@@ -5,10 +5,11 @@ import { industryHref } from './status';
 
 const SCOPE_TAG = { new: 'New', split: 'Split' };
 
-/* One industry on the Categories landing. */
-export default function IndustryCard({ industry: it, highlight }) {
+/* One industry on the Industries landing. The "New" / "Split" tags (the
+ * industry list's September 2026 revision) are staff vocabulary: `staff`. */
+export default function IndustryCard({ industry: it, highlight, staff = false }) {
   const counts = it.categories_by_status || {};
-  const scopeTag = SCOPE_TAG[it.scope_status];
+  const scopeTag = staff ? SCOPE_TAG[it.scope_status] : null;
   return (
     <Link to={industryHref(it.slug)} state={{ fromList: true }} className="ix-card ixc-card">
       <div className="ix-card-top">
