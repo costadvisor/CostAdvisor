@@ -1,0 +1,109 @@
+/* /supplier-documents: one "Read a supplier document" flow (consolidation C4).
+ * Theme tokens only; plain on purpose until the page redesign round. */
+
+/* Screen-reader text inside a table cell is absolutely positioned; anchor it
+ * to the table's scroller so it cannot widen the page on a phone. */
+.sd-page .ca-scroll-x { position: relative; }
+
+.sd-context { font-size: 12px; color: var(--text-secondary); margin: -6px 0 16px; }
+.sd-context a { color: var(--accent); }
+
+
+/* Drop zone: the whole area is the label of a real file input, so a tap on a
+ * phone opens the file picker and a drag on a desktop drops the file. */
+.sd-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 34px 16px; border: 1.5px dashed var(--border); border-radius: 12px; background: var(--surface2); text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+.sd-drop:hover, .sd-drop:focus-within { border-color: var(--accent); }
+.sd-drop.is-over { border-color: var(--accent); background: var(--accent-dim); }
+.sd-drop.is-busy { cursor: progress; opacity: .8; }
+.sd-drop-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.sd-drop-sub { font-size: 12px; color: var(--muted); max-width: 460px; }
+.sd-drop-btn { margin-top: 6px; pointer-events: none; }
+
+.sd-error { font-size: 12px; color: var(--accent2); margin: 10px 0 0; }
+.sd-note { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+.sd-warn { font-size: 12px; color: var(--accent3); margin-bottom: 10px; }
+.sd-muted { color: var(--muted); }
+.sd-num { text-align: right; font-variant-numeric: tabular-nums; }
+.sd-nowrap { white-space: nowrap; }
+
+.sd-read-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.sd-read-file { font-weight: 600; word-break: break-word; }
+.sd-read-meta { font-size: 11px; color: var(--muted); }
+.sd-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.sd-fact { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); color: var(--text-secondary); }
+
+/* The question: two answers as large choices. */
+.sd-question { font-size: 16px; font-weight: 700; color: var(--text); margin: 0 0 4px; }
+.sd-question-sub { font-size: 12px; color: var(--muted); margin: 0 0 14px; }
+.sd-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; }
+.sd-choice { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.sd-choice:hover { border-color: var(--border-light, var(--border)); }
+.sd-choice.is-on { border-color: var(--accent); background: var(--accent-dim); }
+.sd-choice input[type="radio"] { position: absolute; top: 16px; right: 14px; accent-color: var(--accent); }
+.sd-choice-title { font-size: 14px; font-weight: 700; color: var(--text); padding-right: 24px; }
+.sd-choice-sub { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.sd-choice-lands { font-size: 11px; color: var(--muted); }
+.sd-choice .ca-select { margin-top: 4px; width: 100%; }
+.sd-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+
+/* The review back halves. */
+.sd-review-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.sd-review-kind { font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
+.sd-legend { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 10px; color: var(--muted); }
+.sd-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
+.sd-dot--high { background: var(--accent); }
+.sd-dot--mid { background: var(--accent3); }
+.sd-dot--low { background: var(--accent2); }
+.sd-legend .sd-dot { margin-right: 4px; }
+.sd-cell { display: inline-flex; align-items: center; gap: 6px; }
+.sd-missing { font-size: 11px; color: var(--accent2); }
+.sd-period { display: flex; gap: 4px; align-items: center; }
+.sd-period .ca-input:first-child { width: 90px; flex-shrink: 0; }
+.sd-period .ca-input:last-child { width: 64px; flex-shrink: 0; }
+.sd-period-note { font-size: 10px; color: var(--muted); margin-top: 2px; }
+.sd-period-note.is-set { color: var(--accent3); }
+.sd-match .ca-badge { margin-bottom: 4px; display: inline-block; }
+.sd-match .ca-select { width: 100%; }
+.sd-hint { font-size: 10px; color: var(--accent4); margin-top: 4px; }
+.sd-row-error { font-size: 10px; color: var(--accent2); margin-top: 4px; }
+.sd-badge--exact, .sd-badge--committed { background: var(--accent-dim); color: var(--accent); }
+.sd-badge--fuzzy { background: var(--accent3-dim); color: var(--accent3); }
+.sd-badge--ambiguous, .sd-badge--unmatched { background: var(--accent2-dim); color: var(--accent2); }
+.sd-badge--skipped { background: var(--neutral-bg); color: var(--muted); }
+.ca-table tr.is-done { opacity: .55; }
+
+/* Quote lines: extracted fields as chips, each with its confidence. */
+.sd-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sd-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 9px; border-radius: 12px; background: var(--surface2); cursor: help; }
+.sd-chip-label { color: var(--muted); }
+.sd-notfound { font-size: 10px; color: var(--muted); font-style: italic; }
+.sd-edit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 620px; }
+.sd-edit-grid .ca-label { font-size: 9px; }
+.sd-edit-grid .ca-input { font-size: 11px; padding: 5px 6px; }
+.sd-row-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.sd-reject { color: var(--accent2); }
+
+.sd-position { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 6px; background: var(--surface2); }
+.sd-position-title { font-size: 10px; font-weight: 600; margin-bottom: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.sd-position-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sd-position-form .ca-select, .sd-position-form .ca-input { font-size: 11px; }
+.sd-position-form .sd-w-formula { flex: 1 1 220px; width: auto; max-width: 420px; }
+.sd-position-form .sd-w-region { flex: 0 0 150px; }
+.sd-position-form .sd-w-year { flex: 0 0 84px; width: 84px; }
+.sd-position-form .sd-w-q { flex: 0 0 70px; width: 70px; }
+.sd-position-out { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; }
+.sd-stat-label { font-size: 9px; color: var(--muted); text-transform: uppercase; }
+.sd-stat-val { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sd-stat-val.is-gap { color: var(--accent2); }
+.sd-position-notes { margin-top: 6px; font-size: 10px; color: var(--muted); }
+
+.sd-records-item { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.sd-records-item:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.sd-records-line { font-size: 12px; margin-top: 4px; }
+
+@media (max-width: 640px) {
+  .sd-choices { grid-template-columns: 1fr; }
+  .sd-edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sd-legend { margin-left: 0; }
+  .sd-drop { padding: 26px 12px; }
+}

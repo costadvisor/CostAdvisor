@@ -47,10 +47,14 @@ api.interceptors.response.use(
         window.location.href = '/login';
       }
     } else if (status === 403) {
-      // Forbidden — redirect to dashboard with a toast if available
-      if (_toastFn) _toastFn("You don't have permission to access that page.", 'error');
-      if (window.location.pathname !== '/dashboard') {
-        window.location.href = '/dashboard';
+      // Journeys build: a refused action explains itself and the person stays
+      // where they are (it used to throw them to /dashboard with a generic
+      // message, so they never saw the page's own explanation). The page's own
+      // error handling still runs on the rejected promise.
+      const method = (config.method || 'get').toLowerCase();
+      const what = method === 'get' ? 'see this' : 'make this change';
+      if (_toastFn && !config._quiet403) {
+        _toastFn(`Your role can't ${what}. Ask your team's owner or an admin for the right, or switch team.`, 'error');
       }
     } else if (status === 429) {
       const retryAfter = error.response?.headers?.['retry-after'];

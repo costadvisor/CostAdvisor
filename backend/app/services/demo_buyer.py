@@ -341,6 +341,11 @@ COAGULANT_LEVER_SCORES: dict[str, tuple] = {
 }
 
 # (lever_code, title, description, assignee, start, due, status, pct_complete)
+# Actions that are about one supply line: title -> (catalogue pid, supplier, site).
+ACTION_ABOUT: dict[str, tuple[str, str, str]] = {
+    "Present the ferric chloride should-cost gap to Kemira": ("BCI-FECL3-LIQ", "Kemira", RTM),
+}
+
 COAGULANT_ACTIONS: tuple[tuple, ...] = (
     ("coagulants-3c", "Present the ferric chloride should-cost gap to Kemira",
      "Share the quarterly should-cost against Kemira's Rotterdam invoices and ask "
@@ -606,7 +611,7 @@ def seed(db: Session, report: LoadReport | None = None,
                         cost_model_ids={})
     _seed_portfolio(db, diff, team, owner, result)
     _check_adopted_reachable(db, team)
-    _seed_strategy(db, diff, team, people)
+    _seed_strategy(db, diff, team, people, result)
     db.flush()
     return result
 
@@ -872,7 +877,8 @@ def _sync_quarterly(db: Session, diff: TableDiff, model, cost_model_id: uuid.UUI
     db.flush()
 
 
-def _seed_strategy(db: Session, diff: _Diff, team: Team, people: dict[str, User]) -> None:
+def _seed_strategy(db: Session, diff: _Diff, team: Team, people: dict[str, User],
+                   result: "SeedResult | None" = None) -> None:
     def person(key):
         return people[key].id if key is not None else None
 
@@ -914,9 +920,14 @@ def _seed_strategy(db: Session, diff: _Diff, team: Team, people: dict[str, User]
     for code, title, description, assignee, start, due, status, pct in COAGULANT_ACTIONS:
         if status not in ACTION_STATUSES:
             raise DemoSeedError(f"bad action status {status}")
+        # Journeys build: the Kemira action names the supply line it is about,
+        # so Strategy, the product page and the brief share one thread.
+        about_key = ACTION_ABOUT.get(title)
+        cm_id = result.cost_model_ids.get(about_key) if (result and about_key) else None
         _upsert(db, diff("strategy_actions"), StrategyAction,
                 {"team_id": team.id, "playbook_slug": "coagulants", "title": title},
-                {"lever_id": levers[code].id, "custom_lever_id": None,
+                {"cost_model_id": cm_id,
+                 "lever_id": levers[code].id, "custom_lever_id": None,
                  "description": description, "assignee_user_id": person(assignee),
                  "start_date": start, "due_date": due, "status": status,
                  "pct_complete": pct, "created_by": owner_id})

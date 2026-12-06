@@ -13,6 +13,25 @@ import RoleBadge from './RoleBadge';
  * builds it straight from the membership list), so the badge costs nothing extra
  * to fetch. Plan tier / member count are NOT in that payload today and would need
  * a backend schema change — deliberately out of scope here. */
+/* Two teams can carry the same name (a demo team loaded twice). Each such team
+ * gets a short tag, its creation date plus the start of its id, so the person
+ * can tell them apart: { [teamId]: '20 Nov 2026 · #1526' }. Teams with a
+ * unique name get no tag. Also used by the phone menu in JourneyNav. */
+export function teamTags(teams) {
+  const count = {};
+  teams.forEach((t) => { count[t.name] = (count[t.name] || 0) + 1; });
+  const tags = {};
+  teams.forEach((t) => {
+    if (count[t.name] < 2) return;
+    const d = t.created_at ? new Date(t.created_at) : null;
+    const day = d && !Number.isNaN(d.getTime())
+      ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      : null;
+    tags[t.id] = [day, `#${String(t.id).slice(0, 4)}`].filter(Boolean).join(' · ');
+  });
+  return tags;
+}
+
 export default function TeamSelector() {
   const { teams, activeTeamId, switchTeam } = useAuth();
   const [open, setOpen] = useState(false);
@@ -55,6 +74,8 @@ export default function TeamSelector() {
   if (teams.length <= 1) return null;
 
   const activeTeam = teams.find(t => t.id === activeTeamId) || teams[0];
+  const tags = teamTags(teams);
+  const activeLabel = [activeTeam?.name, tags[activeTeam?.id]].filter(Boolean).join(' · ');
 
   const focusItem = (i) => {
     const next = (i + teams.length) % teams.length;
@@ -89,7 +110,9 @@ export default function TeamSelector() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls="ca-team-menu"
-        title={activeTeam?.name}
+        aria-label={`Team: ${activeLabel}. Switch team`}
+        title={activeLabel}
+        className="ca-team-btn"
         style={{
           display: 'flex', alignItems: 'center', gap: 8,
           // A visible border at rest — not just on open — is what reads as
@@ -108,12 +131,13 @@ export default function TeamSelector() {
           width: 7, height: 7, borderRadius: '50%', flexShrink: 0,
           background: 'var(--accent)',
         }} />
-        <span style={{
+        {/* The top bar hides the name below ~1500px and keeps the dot. */}
+        <span className="ca-team-name" style={{
           maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>
           {activeTeam?.name}
         </span>
-        <span style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
+        <span className="ca-team-caret" style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
       </button>
 
       {open && (
@@ -123,7 +147,7 @@ export default function TeamSelector() {
           role="menu"
           aria-label="Switch team"
           onKeyDown={onMenuKeyDown}
-          style={{ minWidth: 240 }}
+          style={{ minWidth: Object.keys(tags).length ? 290 : 240 }}
         >
           <div className="ca-menu-label">Switch team</div>
           {teams.map((t, i) => {
@@ -142,7 +166,7 @@ export default function TeamSelector() {
                 tabIndex={i === activeIdx ? 0 : -1}
                 onFocus={() => setActiveIdx(i)}
                 onClick={() => selectTeam(t.id)}
-                title={t.name}
+                title={[t.name, tags[t.id]].filter(Boolean).join(' · ')}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
                   <span aria-hidden style={{
@@ -150,11 +174,16 @@ export default function TeamSelector() {
                     background: isActive ? 'var(--accent)' : 'transparent',
                     border: isActive ? 'none' : '1px solid var(--border-light)',
                   }} />
-                  <span style={{
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                    color: isActive ? 'var(--accent)' : 'var(--text)',
-                  }}>
-                    {t.name}
+                  <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <span style={{
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                      color: isActive ? 'var(--accent)' : 'var(--text)',
+                    }}>
+                      {t.name}
+                    </span>
+                    {tags[t.id] && (
+                      <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>created {tags[t.id]}</span>
+                    )}
                   </span>
                 </span>
                 <RoleBadge role={t.role} />

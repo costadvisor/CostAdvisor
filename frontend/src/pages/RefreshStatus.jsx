@@ -73,7 +73,7 @@ export default function RefreshStatus() {
   if (!data) {
     return (
       <div className="ca-page ca-fade-in">
-        <h1 className="ca-h1">Refresh status</h1>
+        <h1 className="ca-h1">Data refresh</h1>
         {[0, 1, 2, 3, 4].map(i => <div key={i} className="ca-skeleton" style={{ height: 34, marginBottom: 8 }} />)}
       </div>
     );
@@ -83,7 +83,7 @@ export default function RefreshStatus() {
 
   return (
     <div className="ca-page ca-fade-in">
-      <h1 className="ca-h1">Refresh status</h1>
+      <h1 className="ca-h1">Data refresh</h1>
       <p className="ca-subtitle" style={{ marginBottom: 0 }}>
         How each index gets new values, what its last refresh did, and whether its data is late.
         {' '}Last daily check: {data.last_check ? `${when(data.last_check.at)} (${data.last_check.summary})` : 'not run yet'}.

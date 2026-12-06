@@ -5,17 +5,28 @@
 
 export const STATUSES = ['servable', 'partial', 'build'];
 
+// The words a buyer reads. The codes (servable / partial / build) stay the
+// API's; the screen says how much of the category the catalogue covers.
 export const STATUS_LABEL = {
-  servable: 'Servable',
-  partial: 'Partial',
-  build: 'Build',
+  servable: 'Fully covered',
+  partial: 'Partly covered',
+  build: 'Not covered yet',
 };
+export const STATUS_TONE = { servable: 'good', partial: 'warn', build: 'neutral' };
+
+/* Props for <StatusBadge> (which prints its `status` text): the label and
+ * the tone of a category status code. */
+export const statusBadge = (code) => ({
+  status: STATUS_LABEL[code] || code,
+  tone: STATUS_TONE[code],
+  title: STATUS_DEF[code],
+});
 
 // One line each, used for the legend and as badge tooltips.
 export const STATUS_DEF = {
-  servable: 'The catalogue holds the right grade of everything this buyer buys for the function.',
-  partial: 'The catalogue holds some of it; the rest is listed under "To build".',
-  build: 'Nothing is held in the right grade yet; the products to author are listed.',
+  servable: 'The catalogue covers everything this buyer buys for this use, in the right grade.',
+  partial: 'The catalogue covers some of it; the rest is listed as not covered yet.',
+  build: 'Nothing is covered in the right grade yet; the products it needs are listed.',
 };
 
 // `out` rows: the API sends `reason{code, label}`; these one-line meanings

@@ -97,6 +97,11 @@ class CategoryRow(BaseModel):
     # summed unconverted.
     fx_incomplete: bool = False
     open_opportunities: int
+    # Journeys fix round: the levers page's counts (services.strategy.lever_counts).
+    lever_count: int = 0
+    chosen_levers: int = 0
+    decided_levers: int = 0
+    to_decide: int = 0
     actions_in_progress: int
     actions_overdue: int
     owner: UserRef | None = None
@@ -175,6 +180,9 @@ class TeamProductOut(BaseModel):
     line_name: str | None = None
     taxonomy_source: str = "none"        # template | cost_model | manual | none
     cost_model_count: int
+    # Journeys build: the product home's address (/portfolio/:id) — the
+    # product's largest line bought in this category.
+    home_cost_model_id: uuid.UUID | None = None
 
 
 class CatalogueProductOut(BaseModel):
@@ -212,6 +220,87 @@ class GemstoneCount(BaseModel):
     applying: int
 
 
+# ── Journeys build: the team's numbers on a category ────────────────────────
+
+class TopSupplier(BaseModel):
+    supplier_id: int | None = None
+    name: str
+    share_pct: float
+    value: float
+
+
+class BiggestGap(BaseModel):
+    cost_model_id: uuid.UUID
+    product: str
+    supplier: str | None = None
+    supplier_id: int | None = None
+    site: str | None = None
+    gap_pct: float | None = None
+    above_per_year: float
+
+
+class CategoryNumbers(BaseModel):
+    """Spend over the latest four quarters with a price; `above_per_year` =
+    (latest price - should-cost today) x that year's volume, summed over the
+    lines priced above should-cost; `gap_pct` that money as a share of the
+    spend compared with a should-cost (gross, the % of the euros beside it);
+    `net_gap_pct` the money-weighted net gap, lines under should-cost
+    offsetting (services.strategy.TeamContext.numbers_for)."""
+    spend: float
+    above_per_year: float
+    gap_pct: float | None = None
+    net_gap_pct: float | None = None
+    top_supplier: TopSupplier | None = None
+    suppliers: int
+    currency: str | None = None
+    illustrative: bool = False
+    biggest_gap: BiggestGap | None = None
+
+
+class LineBought(BaseModel):
+    cost_model_id: uuid.UUID
+    product_id: uuid.UUID
+    product: str
+    pid: str | None = None
+    supplier_id: int | None = None
+    supplier: str | None = None
+    site: str | None = None
+    spend: float
+
+
+class ModelLine(BaseModel):
+    """One line bought (product x supplier x site) with its gap."""
+    cost_model_id: uuid.UUID
+    product_id: uuid.UUID
+    product: str
+    pid: str | None = None
+    supplier_id: int | None = None
+    supplier: str | None = None
+    site: str | None = None
+    region: str | None = None
+    currency: str | None = None
+    unit: str | None = None
+    spend: float
+    share_pct: float
+    has_volume: bool
+    volume: float
+    should_cost: float | None = None
+    should_cost_as_of: str | None = None
+    last_price: float | None = None
+    last_price_period: str | None = None
+    gap_pct: float | None = None
+    above_per_year: float
+    net_per_year: float | None = None
+
+
+class SpendGap(BaseModel):
+    above_per_year: float
+    gap_pct: float | None = None
+    net_gap_pct: float | None = None
+    as_of: str | None = None
+    top_supplier: TopSupplier | None = None
+
+
 class CategoryDetailOut(BaseModel):
     playbook_slug: str
     name: str
@@ -230,6 +319,19 @@ class CategoryDetailOut(BaseModel):
     objectives: list[ObjectiveOut]
     gemstones: list[GemstoneCount]
     lever_count: int
+    # Journeys build. The playbook's "open opportunities" (status rule);
+    # levers the team chose, decided, and has still to decide - the tab badge
+    # uses `to_decide`, the levers page's own count (lever_counts).
+    open_opportunities: int = 0
+    chosen_levers: int = 0
+    decided_levers: int = 0
+    to_decide: int = 0
+    actions_total: int = 0
+    actions_open: int = 0
+    actions_overdue: int = 0
+    numbers: CategoryNumbers | None = None
+    # The lines bought in this category, for an action's "concerns" picker.
+    lines_bought: list[LineBought] = []
 
 
 # ── Strategic analysis ───────────────────────────────────────────────────────
@@ -254,6 +356,9 @@ class Caveat(BaseModel):
 class Panel(BaseModel):
     heading: str | None = None
     html: str
+    # LIVE-5: why this section may be out of date. The service always set it;
+    # without the field here the response model dropped it before the page.
+    stale_note: str | None = None
 
 
 class PestelCard(BaseModel):
@@ -350,6 +455,12 @@ class ProductSpend(SpendSlice):
 
 class SupplierSpend(SpendSlice):
     supplier_id: int | None = None
+    # Journeys build: the supplier's gap to should-cost in this category, and
+    # its Library producer when the name resolves to one.
+    above_per_year: float | None = None
+    gap_pct: float | None = None
+    net_gap_pct: float | None = None
+    producer_id: uuid.UUID | None = None
 
 
 class SiteSpend(SpendSlice):
@@ -391,6 +502,9 @@ class SpendOut(BaseModel):
     # True when fx_gaps is not empty: `total` and the slices include money
     # summed unconverted.
     fx_incomplete: bool = False
+    # Journeys build ("Where we stand"): every line bought, with its gap.
+    lines: list[ModelLine] = []
+    gap: SpendGap | None = None
 
 
 # ── Levers ───────────────────────────────────────────────────────────────────
@@ -423,6 +537,11 @@ class LeverOut(BaseModel):
     savings_value: float | None = None
     status: str | None = None
     notes: str | None = None
+    # Journeys build: what the team itself saved (None = the playbook's
+    # default stands) and its answer: yes | later | no | None (undecided).
+    team_status: str | None = None
+    team_applies: bool | None = None
+    decision: str | None = None
     objectives: list[ObjectiveRef]
     scales: list | None = None
     custom: bool
@@ -534,6 +653,12 @@ class ActionLeverRef(BaseModel):
     custom: bool
 
 
+class ActionTarget(BaseModel):
+    kind: str          # brief | makers | product | maker | supplier | plan
+    href: str
+    label: str
+
+
 class ActionOut(BaseModel):
     id: uuid.UUID
     playbook_slug: str
@@ -542,6 +667,12 @@ class ActionOut(BaseModel):
     lever_id: int | None = None
     custom_lever_id: uuid.UUID | None = None
     lever: ActionLeverRef | None = None
+    cost_model_id: uuid.UUID | None = None
+    supplier_id: int | None = None
+    about: dict | None = None  # {product, supplier, cost_model_id, supplier_id, site, pid} for display
+    # Journeys build: the next screen for this action {kind, href, label}
+    # (services.strategy.action_target).
+    open: ActionTarget | None = None
     assignee_user_id: uuid.UUID | None = None
     assignee: UserRef | None = None
     start_date: date | None = None
@@ -574,6 +705,8 @@ class ActionCreate(WriteBody):
     description: str | None = None
     lever_id: int | None = None
     custom_lever_id: uuid.UUID | None = None
+    cost_model_id: uuid.UUID | None = None
+    supplier_id: int | None = None
     assignee_user_id: uuid.UUID | None = None
     start_date: date | None = None
     due_date: date | None = None
@@ -586,6 +719,8 @@ class ActionUpdate(WriteBody):
     description: str | None = None
     lever_id: int | None = None
     custom_lever_id: uuid.UUID | None = None
+    cost_model_id: uuid.UUID | None = None
+    supplier_id: int | None = None
     assignee_user_id: uuid.UUID | None = None
     start_date: date | None = None
     due_date: date | None = None

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 // Dialogs listening for Escape, newest last. Only the newest answers, so a
 // confirm or alert raised over a dialog closes alone, not both at once.
@@ -39,11 +40,16 @@ export default function Modal({ isOpen, onClose, title, children, width = 420 })
 
   if (!isOpen) return null;
 
-  return (
+  // Rendered into <body>, not where it is declared: a parent with a
+  // backdrop-filter, filter or transform (the sticky top bar has one) becomes
+  // the containing block for position:fixed, which clipped a dialog opened
+  // from the bar to the bar's own 58px. React events still bubble to the
+  // declaring component as usual.
+  return createPortal(
     <div className="ca-modal-backdrop" onClick={onClose}>
       <div
         className="ca-modal"
-        style={{ width }}
+        style={{ width, maxWidth: 'calc(100vw - 32px)' }}
         onClick={(e) => e.stopPropagation()}
         ref={modalRef}
         tabIndex={-1}
@@ -52,11 +58,13 @@ export default function Modal({ isOpen, onClose, title, children, width = 420 })
         aria-label={typeof title === 'string' ? title : undefined}
       >
         <div className="ca-modal-header">
-          <span style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 15 }}>
+          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>
             {title}
           </span>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close"
             style={{
               background: 'none', border: 'none', color: 'var(--muted)',
               cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: 4,
@@ -67,6 +75,7 @@ export default function Modal({ isOpen, onClose, title, children, width = 420 })
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

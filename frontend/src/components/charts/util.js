@@ -6,7 +6,8 @@ import { useRef, useState, useLayoutEffect } from 'react';
  * variable so all four themes apply. The only palette colours come from
  * components/intel/palette.js, which resolves to theme-aware variables. */
 
-export const AXIS = { fill: 'var(--muted)', fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" };
+// Axis text is figures, so it is mono in every type version (--font-mono).
+export const AXIS = { fill: 'var(--muted)', fontSize: 9.5, fontFamily: 'var(--font-mono)' };
 
 /* Width of a container, tracked with ResizeObserver, so SVG text renders at
  * its real pixel size instead of scaling with a viewBox. */

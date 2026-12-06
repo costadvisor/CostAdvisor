@@ -21,12 +21,18 @@ strings (`value`) since JSONB can't hold Python date objects directly.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import re
-from datetime import date, datetime, timedelta
+import uuid
+from datetime import date, datetime, timedelta, timezone
 
 import pdfplumber
+from jose import jwt
+from jose.exceptions import ExpiredSignatureError, JWTError
 
+from app.config import get_settings
 from app.constants.incoterms import (
     DEPRECATED_INCOTERMS,
     INCOTERMS_2020,
@@ -79,6 +85,72 @@ def extract_quote(content: bytes, filename: str) -> dict:
         lines = [_line_from_full_text(pages)]
     extracted_text = "\n".join(p["text"] for p in pages if p["text"])
     return {"extracted_text": extracted_text, "lines": lines}
+
+
+# ── One reading, two destinations (consolidation C4) ────────────────────────
+#
+# /supplier-documents reads a file once, shows what it says, then asks whether
+# it holds prices we paid or a quote to check. Nothing is stored before that
+# answer, so the reading travels to the browser and back as a sealed token:
+# the server signs what it read, and the branch the buyer picks opens the seal
+# instead of reading the file a second time. The seal binds the reading to the
+# team and the person who dropped the file, and lapses after READING_TTL.
+#
+# The key is derived from jwt_secret for this one purpose, and the token has
+# its own audience and no `sub`, so a sealed reading can never pass as a
+# sign-in token (and a sign-in token can never pass as a reading).
+
+READING_AUDIENCE = "supplier-document-reading"
+READING_TTL = timedelta(hours=12)
+
+
+class ReadingError(ValueError):
+    """A sealed reading that cannot be used, with the reason for the buyer."""
+
+
+def _reading_key() -> str:
+    secret = get_settings().jwt_secret.encode()
+    return hmac.new(secret, READING_AUDIENCE.encode(), hashlib.sha256).hexdigest()
+
+
+def seal_reading(result: dict, filename: str, team_id: uuid.UUID, user_id: uuid.UUID) -> str:
+    """Sign one `extract_quote` result for hand-off to the chosen branch."""
+    now = datetime.now(timezone.utc)
+    claims = {
+        "aud": READING_AUDIENCE,
+        "team": str(team_id),
+        "user": str(user_id),
+        "filename": filename,
+        "text": result["extracted_text"],
+        "lines": result["lines"],
+        "iat": now,
+        "exp": now + READING_TTL,
+    }
+    return jwt.encode(claims, _reading_key(), algorithm="HS256")
+
+
+def open_reading(token: str, team_id: uuid.UUID, user_id: uuid.UUID) -> dict:
+    """The reading a seal carries, as {filename, extracted_text, lines}.
+
+    Raises ReadingError when the seal is broken, has lapsed, or was made for
+    another team or person.
+    """
+    try:
+        claims = jwt.decode(token, _reading_key(), algorithms=["HS256"], audience=READING_AUDIENCE)
+    except ExpiredSignatureError:
+        raise ReadingError("This reading has expired. Drop the file again.")
+    except JWTError:
+        raise ReadingError("This reading could not be checked. Drop the file again.")
+    if claims.get("team") != str(team_id) or claims.get("user") != str(user_id):
+        raise ReadingError("This reading was made for another team or person. Drop the file again.")
+    lines = claims.get("lines")
+    if not isinstance(lines, list) or not all(isinstance(line, dict) for line in lines):
+        raise ReadingError("This reading could not be checked. Drop the file again.")
+    return {
+        "filename": str(claims.get("filename") or "document.pdf"),
+        "extracted_text": claims.get("text") or "",
+        "lines": lines,
+    }
 
 
 def _pages_from_pdf(content: bytes, filename: str) -> list[dict]:
@@ -201,13 +273,22 @@ _TABLE_VALUE_PARSERS = {
 }
 
 
+def _clean_cell(cell) -> str:
+    """A table cell as one line. A narrow column wraps its text, and the PDF
+    keeps the break: "2026-\n04-01" is a date, "Ferric chloride 40%\nsolution"
+    one product name. A break after a hyphen joins tight, any other becomes a
+    space."""
+    raw = re.sub(r"-[ \t]*\n\s*", "-", str(cell))
+    return re.sub(r"\s*\n\s*", " ", raw).strip()
+
+
 def _line_from_table_row(row: list, col_map: dict[str, int], page_num: int) -> dict:
     fields: dict = {}
     raw_cells: dict[str, str] = {}
     for role, idx in col_map.items():
         if idx >= len(row) or row[idx] is None:
             continue
-        raw = str(row[idx]).strip()
+        raw = _clean_cell(row[idx])
         if not raw:
             continue
         raw_cells[role] = raw

@@ -51,6 +51,7 @@ const KIND_NOTE = {
 /* ── Facet explorer ───────────────────────────────────────────────────────── */
 
 function Explorer({ teamId }) {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [kinds, setKinds] = useState([]);
   const [kind, setKind] = useState(null);
@@ -156,7 +157,7 @@ function Explorer({ teamId }) {
                   }}>
                   {t.label}
                   {t.team_id && (
-                    <span className="ca-badge" title="Your team's own term, not the platform vocabulary"
+                    <span className="ca-badge" title="Team term, not in the platform vocabulary"
                       style={{ marginLeft: 5, background: 'var(--surface2)', color: 'var(--muted)', fontSize: 9 }}>
                       team
                     </span>
@@ -169,15 +170,15 @@ function Explorer({ teamId }) {
       </div>
 
       {/* Results */}
-      <div style={{ flex: 1, minWidth: 380 }}>
+      <div style={{ flex: '1 1 320px', minWidth: 0 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
           {/* Two grains, one component. */}
-          {[['platform', 'Platform formulas'], ['team', 'My products']].map(([g, l]) => (
+          {[['platform', 'Platform formulas'], ['team', 'Portfolio']].map(([g, l]) => (
             <button key={g} onClick={() => setGrain(g)}
               className={`ca-btn ca-btn-sm ${grain === g ? 'ca-btn-primary' : 'ca-btn-ghost'}`}
               title={g === 'platform'
                 ? 'Which formulas in the shared library carry this term'
-                : "Which of your own products and cost models carry it"}>
+                : 'Which Portfolio products and cost models carry it'}>
               {l}
             </button>
           ))}
@@ -189,7 +190,7 @@ function Explorer({ teamId }) {
 
         {!term && (
           <div className="ca-card" style={{ padding: 32, textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>
-            Pick a term on the left to see what carries it.
+            Select a term on the left.
           </div>
         )}
         {err && <div className="ca-card" style={{ color: 'var(--accent2)' }}>{err}</div>}
@@ -230,10 +231,12 @@ function Explorer({ teamId }) {
                 nothing states how the source's wording was mapped to this term. Check the raw
                 value in the “Matched on” column: where it plainly is not this term, the mapping
                 behind it no longer exists and the hit should not be trusted. Unmapped values
-                are worked in <button onClick={() => navigate('/curation')}
-                  style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer',
-                           color: 'var(--accent4)', textDecoration: 'underline', font: 'inherit' }}>
-                  Curation</button>.
+                are worked in {user?.is_super_admin
+                  ? <button onClick={() => navigate('/staff/curation')}
+                      style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer',
+                               color: 'var(--accent4)', textDecoration: 'underline', font: 'inherit' }}>
+                      Curation</button>
+                  : 'the curation queue'}.
               </div>
             )}
 
@@ -250,7 +253,7 @@ function Explorer({ teamId }) {
             {hits.length === 0 ? (
               <div className="ca-card" style={{ padding: 28, textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>
                 Nothing carries this term{region ? ` in ${region}` : ''}
-                {grain === 'team' ? ' among your products' : ' in the platform library'}.
+                {grain === 'team' ? ' in Portfolio' : ' in the platform library'}.
               </div>
             ) : (
               <div className="ca-card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -339,7 +342,7 @@ function Explorer({ teamId }) {
                             background: 'var(--surface2)',
                             color: h.scope === 'team' ? 'var(--accent4)' : 'var(--muted)',
                           }} title={h.scope === 'team'
-                            ? "Your team's own assertion"
+                            ? 'Team assertion'
                             : 'From the shared platform library'}>
                             {h.scope}
                           </span>
@@ -545,7 +548,7 @@ export default function Dimensions() {
     <div className="ca-page ca-fade-in">
       <div className="ca-h1">Dimensions</div>
       <p className="ca-subtitle">
-        What the library is made of, sliced by facet — and who actually makes it.
+        The Library by facet, and the producers behind it.
       </p>
 
       <div style={{ display: 'flex', gap: 6, margin: '14px 0', flexWrap: 'wrap' }}>

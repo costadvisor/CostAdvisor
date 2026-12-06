@@ -1,0 +1,15 @@
+/* Producers tab (MakersTab.jsx): the producers table's "Suppliers" column. Tokens only. */
+.ixi-sup-table .ixi-sup-action { text-align: right; white-space: nowrap; }
+.mk-act { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.mk-src-ours {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  color: var(--accent4); text-decoration: none; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent4) 40%, transparent);
+  background: color-mix(in srgb, var(--accent4) 10%, transparent);
+}
+.mk-src-ours::after { content: '→'; font-weight: 400; }
+.mk-src-ours:hover, .mk-src-ours:focus-visible { border-color: var(--accent4); }
+.mk-src-action { display: flex; justify-content: flex-end; }
+@media (max-width: 600px) {
+  .ixi-sup-table .ixi-sup-action { white-space: normal; }
+}

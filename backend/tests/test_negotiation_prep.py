@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from sqlalchemy import text
 
 from app.database import bypass_rls_var
@@ -262,3 +264,21 @@ def test_another_team_cannot_reach_it(db, tenant_a, tenant_b, client_as, brief_m
 
 def test_unauthenticated_is_401(client):
     assert client.get(f"/api/negotiation-prep/{uuid.uuid4()}/prep").status_code == 401
+
+
+def test_prep_window_is_not_bounded_by_a_version_based_later(client_as, tenant_a, brief_model, db):
+    """QA 2026-11 (J1, Kemira after an outcome): the window picker took its
+    bound from the newest version, based after the as-of quarter, so it
+    collapsed to "From Q4-24 to Q2-24" with no options and no window. It is
+    bounded by the version in force at the as-of quarter."""
+    from tests.test_brief import add_later_version
+    add_later_version(db, brief_model, 2024, 4, 200)
+
+    r = client_as(tenant_a).get(f"/api/negotiation-prep/{brief_model.id}/prep")
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["base_period_label"] == "Q1-24"
+    assert [o["label"] for o in p["window_options"]] == ["Q1-24"]
+    assert (p["window_from_label"], p["window_to_label"]) == ("Q1-24", "Q2-24")
+    assert p["should_cost_change_pct"] == pytest.approx(11.0)    # 100 -> 111
+    assert p["rise_from_label"] == "Q2-23"

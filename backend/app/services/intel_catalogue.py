@@ -843,6 +843,45 @@ def filter_items(cat: Catalogue, *, statuses: frozenset[str] | None = None,
     return [i for i in cat.items if all(t(i) for t in tests)]
 
 
+def _word_start(hay: str, phrase: str) -> int | None:
+    """Where `phrase` first starts a word of `hay`, or None."""
+    m = re.search(r"(?<!\w)" + re.escape(phrase), hay)
+    return m.start() if m else None
+
+
+def rank_by_relevance(cat: Catalogue, items: list[dict], q: str | None) -> list[dict]:
+    """A search's matches, most relevant first: the chemical whose name *is*
+    the search, then names that start with it, then names with a word that
+    starts with it, then a CAS number that is the search, then (for cards
+    whose name does not carry it) a full name with it at a word start,
+    earliest first ("Rubber-grade titanium dioxide" before an ink that lists
+    it among its ingredients), then shorter names, then catalogue order
+    (family, verified first, name). Matching is
+    on the folded search as one phrase; words typed out of order still find
+    their cards (the filter) and fall to the length and catalogue order.
+    Stable, read-only: the snapshot's dicts are only reordered."""
+    phrase = search_fold(q or "").strip()
+    if not phrase or len(items) < 2:
+        return items
+    order = {i["pid"]: n for n, i in enumerate(cat.items)}
+    never = 1 << 30
+
+    def key(item: dict):
+        p = cat.products.get(item["pid"])
+        name = search_fold(item.get("name") or "")
+        full = search_fold(p.full_name or "") if p is not None else ""
+        cas = search_fold(p.cas or "") if p is not None else ""
+        in_name = _word_start(name, phrase)
+        # The full name only ranks cards whose own name does not carry the
+        # search: a plain grade often has no full name at all, and must not
+        # fall behind a niche grade whose long description repeats the name.
+        in_full = 0 if in_name is not None else _word_start(full, phrase)
+        return (name != phrase, not name.startswith(phrase), in_name is None, cas != phrase,
+                never if in_full is None else in_full, len(name), order.get(item["pid"], never))
+
+    return sorted(items, key=key)
+
+
 # ── Product detail (header + tab 2) ──────────────────────────────────────────
 
 class NotFound(LookupError):

@@ -19,7 +19,7 @@ from app.routers import (
     auth, teams, products, cost_models, indexes, prices,
     volumes, costing, scenarios, suppliers,
     fx_rates, audit, portfolio, admin, ai, account, freight_lanes,
-    invites, access_requests, settings as settings_router, formulas, demo, regions,
+    invites, access_requests, settings as settings_router, formulas, demo, journeys, regions,
     collaboration, alerts, provider_credentials, sheets, quotes, price_lists,
     negotiation_prep, push, ai_cost_modeler, resolution,
     contracts, radar, editorial, dimensions, index_dossier, seasonality,
@@ -168,6 +168,7 @@ app.include_router(access_requests.router, prefix="/api/access-requests", tags=[
 app.include_router(settings_router.router, prefix="/api/settings", tags=["settings"])
 app.include_router(formulas.router, prefix="/api/formulas", tags=["formulas"])
 app.include_router(demo.router, prefix="/api/demos", tags=["demos"])
+app.include_router(journeys.router, prefix="/api/journeys", tags=["journeys"])
 
 
 @app.get("/health")

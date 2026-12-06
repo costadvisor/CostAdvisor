@@ -25,7 +25,7 @@ function groupByIndustry(placements) {
   return groups;
 }
 
-function IndustryGroup({ group, pid, names }) {
+function IndustryGroup({ group, pid, names, buyerView }) {
   return (
     <section className="ixi-where-group" aria-label={group.name}>
       <h3 className="ixi-where-industry">
@@ -57,7 +57,7 @@ function IndustryGroup({ group, pid, names }) {
                 )}
               </span>
             </span>
-            <StatusBadge status={pl.status} />
+            {!buyerView && <StatusBadge status={pl.status} />}
           </li>
         ))}
       </ul>
@@ -70,7 +70,9 @@ function IndustryGroup({ group, pid, names }) {
 const COLLAPSE_AT = 30;
 const SHOWN_COLLAPSED = 24;
 
-export default function IntelWhereBought({ product }) {
+/* `buyerView` (J3 "who buys it"): no content-team coverage words
+ * (servable / partial / build) and a buyer's title. */
+export default function IntelWhereBought({ product, buyerView = false }) {
   const [showAll, setShowAll] = useState(false);
   const placements = product.placements || [];
   const groups = groupByIndustry(placements);
@@ -80,19 +82,19 @@ export default function IntelWhereBought({ product }) {
 
   const counts = {};
   placements.forEach((pl) => { counts[pl.status] = (counts[pl.status] || 0) + 1; });
-  const statusText = STATUS_ORDER.filter((s) => counts[s]).map((s) => `${counts[s]} ${s}`).join(' · ');
+  const statusText = buyerView ? '' : STATUS_ORDER.filter((s) => counts[s]).map((s) => `${counts[s]} ${s}`).join(' · ');
   const caption = placements.length
     ? `${fmt.plural(placements.length, 'category', 'categories')} in ${fmt.plural(groups.length, 'industry', 'industries')}${statusText ? ` · ${statusText}` : ''}`
     : 'Ratified category tree';
 
   return (
-    <Panel title="Where this product is bought" caption={caption}>
+    <Panel title={buyerView ? 'Who buys it' : 'Where this product is bought'} caption={caption}>
       {placements.length === 0 ? (
         <p className="ixi-empty-line">This product has no placement in the ratified category tree.</p>
       ) : (
         <>
           <div className="ixi-where">
-            {visible.map((g) => <IndustryGroup key={g.key} group={g} pid={product.pid} names={names} />)}
+            {visible.map((g) => <IndustryGroup key={g.key} group={g} pid={product.pid} names={names} buyerView={buyerView} />)}
           </div>
           {collapsible && (
             <button type="button" className="ix-link ixi-where-more" aria-expanded={showAll}

@@ -27,7 +27,7 @@
 .ixd-tabbar > .ix-tabs { flex-shrink: 0; }
 .ixd-regionbar { padding-bottom: 7px; min-width: 0; display: flex; justify-content: flex-end; }
 .ixd-regionbar .ix-region-chips { justify-content: flex-end; }
-.ixd-pid { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .2px; }
+.ixd-pid { font-family: var(--font-mono); font-size: 10px; letter-spacing: .2px; }
 .ixd-chip-link { text-decoration: none; cursor: pointer; }
 .ixd-chip-link:hover { border-color: var(--accent); color: var(--text); }
 .ixd-chip-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -120,7 +120,7 @@ button.ixd-dyn-stat:hover { border-color: var(--border-light); }
 button.ixd-dyn-stat[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 button.ixd-dyn-stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ixd-dyn-label { font-size: 9px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
-.ixd-dyn-val { font-family: 'Syne', sans-serif; font-size: 19px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.ixd-dyn-val { font-family: var(--font-display); font-size: 19px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .ixd-dyn-val small { font-family: inherit; font-size: 11px; font-weight: 600; margin-left: 5px; }
 .ixd-dyn-sub { font-size: 10px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
 .ixd-dyn-driver { font-size: 11.5px; font-weight: 600; color: var(--text); line-height: 1.35; margin-top: 2px; }
@@ -203,3 +203,38 @@ a.ixd-var:focus-visible, button.ixd-var:focus-visible { outline: 2px solid var(-
   background: var(--accent3); color: var(--bg, #fff);
 }
 .ixd-vintage { white-space: normal; }
+
+/* ── Journeys fix round (J3) ───────────────────────────────────────── */
+/* The chemical page sits in the journey pages' frame: the same max width
+   and 40 px padding as .ca-page (a 70 px gutter at 1440), and the same
+   heading scale as .ca-h1. */
+.ixd-page .ix-dh-inner, .ixd-page .ix-detail-body { max-width: 1380px; padding-left: 40px; padding-right: 40px; }
+.ixd-page .ix-dh-title { font-size: 30px; letter-spacing: -0.5px; line-height: 1.15; }
+@media (max-width: 900px) {
+  .ixd-page .ix-dh-inner, .ixd-page .ix-detail-body { padding-left: 16px; padding-right: 16px; }
+  .ixd-page .ix-dh-title { font-size: 24px; }
+}
+
+/* Makers: a group heading for makers whose region the source does not state. */
+.ixi-sup-table .ixi-sup-group th, .ixi-sup-table .ixi-sup-group td {
+  text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+  color: var(--muted); background: var(--surface2); padding-top: 8px; padding-bottom: 8px;
+}
+/* Evidence and region fold under the company name on a phone (below). */
+.ixi-sup-stack { display: none; }
+
+/* Phones: the tab row scrolls inside the page instead of widening it, and
+   the makers table keeps the company (with its evidence and region) and its
+   sites; the other columns fold away. */
+@media (max-width: 600px) {
+  .ixd-tabbar { flex-wrap: wrap; }
+  .ixd-tabbar .ix-tabs, .ixd-tabbar > .ix-tabs { flex-shrink: 1; min-width: 0; max-width: 100%; overflow-x: auto; }
+  .ixd-page .ix-dh-title { font-size: 21px; }
+  .ixd-page .ixi-sup-table th:nth-child(n+2):nth-child(-n+6),
+  .ixd-page .ixi-sup-table td:nth-child(n+2):nth-child(-n+6) { display: none; }
+  .ixd-page .ixi-sup-table .ixi-sites-row td, .ixd-page .ixi-sup-table .ixi-sup-group th,
+  .ixd-page .ixi-sup-table .ixi-sup-group td { display: table-cell; }
+  .ixd-page .ixi-sup-cell { width: auto; min-width: 0; max-width: none; }
+  .ixd-page .ixi-sup-stack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+  .ixd-page .ixi-sup-stack .ixi-sup-evidence { min-width: 0; }
+}

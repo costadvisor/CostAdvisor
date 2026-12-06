@@ -1,15 +1,16 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { qLabel, QUARTER_OPTS, currentQuarter, quarterStartDate, quarterKey } from '../utils/quarters';
 import { useConfirm } from '../components/ConfirmDialog';
 import FileUpload from '../components/FileUpload';
 import PriceChart from '../components/PriceChart';
+import { HBars } from '../components/charts';
 import { fmtMoney } from '../utils/currency';
+import ProductToolsHeader from './costtools/ProductToolsHeader';
 
 export default function Pricing() {
   const { costModelId } = useParams();
-  const navigate = useNavigate();
   const confirm = useConfirm();
   const priceInputRef = useRef(null);
 
@@ -35,7 +36,7 @@ export default function Pricing() {
   const [editPrice, setEditPrice] = useState('');
   const [editVolume, setEditVolume] = useState('');
 
-  // Price change analyzer
+  // Price change analysis
   const [fromYear, setFromYear] = useState(cq.year - 1);
   const [fromQuarter, setFromQuarter] = useState(cq.quarter);
   const [toYear, setToYear] = useState(cq.year);
@@ -253,36 +254,16 @@ export default function Pricing() {
 
   return (
     <div className="ca-page ca-fade-in">
-      <nav aria-label="Breadcrumb" style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center' }}>
-        <button className="ca-btn-link" style={{ fontSize: 11 }} onClick={() => navigate('/dashboard')}>Dashboard</button>
-        <span aria-hidden>›</span>
-        {/* `??` let an empty product name through and rendered a zero-width crumb. */}
-        <button className="ca-btn-link" style={{ fontSize: 11 }} onClick={() => navigate(`/cost-models/${costModelId}`)}>
-          {model?.product_name || (model ? 'Untitled product' : '…')}
-        </button>
-        <span aria-hidden>›</span>
-        <span aria-current="page">Pricing</span>
-      </nav>
+      <ProductToolsHeader
+        costModelId={costModelId}
+        // `??` let an empty product name through and rendered a zero-width crumb.
+        productName={model?.product_name || (model ? 'Untitled product' : '…')}
+        current="pricing"
+        title="Pricing"
+        subtitle={identity || (modelError ? `Could not load this cost model: ${modelError}` : 'Loading…')}
+      />
 
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h1 className="ca-h1">Pricing</h1>
-          <p className="ca-subtitle" style={{ marginBottom: 0 }}>
-            {identity || (modelError ? `Couldn't load this cost model — ${modelError}` : 'Loading…')}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}`)}>View model</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/cost-models/${costModelId}/squeeze`)}>Squeeze</button>
-          <button className="ca-btn ca-btn-ghost" onClick={() => navigate(`/negotiate/${costModelId}`)}>Brief</button>
-          {/* Primary is Evolution: entering an actual price only pays off when you
-              see it against the should-cost, which is the next step from here. */}
-          <button className="ca-btn ca-btn-primary" onClick={() => navigate(`/cost-models/${costModelId}/evolution`)}>Evolution</button>
-        </div>
-      </div>
-
-      <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         {stats.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             {stats.map(s => (
@@ -295,10 +276,19 @@ export default function Pricing() {
           </div>
         )}
 
+        {/* Price paid trend: the chart before its table */}
+        {chartSeries.length >= 2 && (
+          <div className="ca-card">
+            <h2 className="ca-card-title">Price paid by quarter</h2>
+            <PriceChart series={chartSeries} />
+            <div className="pt-note">A rise shows in red. Should-cost beside it: Evolution.</div>
+          </div>
+        )}
+
         {/* Pricing & volume history */}
         <div className="ca-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-            <h2 className="ca-card-title" style={{ margin: 0 }}>Pricing &amp; volume history</h2>
+            <h2 className="ca-card-title" style={{ margin: 0 }}>Prices paid and volumes</h2>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
               <a href={`/api/prices/${costModelId}/template`} download="prices_template.csv" className="ca-btn ca-btn-ghost ca-btn-sm">
                 Price template
@@ -326,17 +316,17 @@ export default function Pricing() {
           ) : loadError ? (
             <div style={{ textAlign: 'center', padding: 32 }}>
               <div style={{ color: 'var(--accent2)', fontSize: 12, marginBottom: 14 }}>
-                Couldn't load the price history — {loadError}
+                Could not load the price history: {loadError}
               </div>
               <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={fetchData}>Try again</button>
             </div>
           ) : mergedRows.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 32 }}>
               <div style={{ color: 'var(--text-secondary)', fontSize: 12, marginBottom: 14 }}>
-                No prices recorded yet — add what your supplier actually charged, and the gap against your should-cost appears in Evolution.
+                No prices paid recorded.
               </div>
               <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => priceInputRef.current?.focus()}>
-                Add the first price
+                Add prices paid
               </button>
             </div>
           ) : (
@@ -461,21 +451,9 @@ export default function Pricing() {
           )}
         </div>
 
-        {/* Recorded price trend */}
-        {chartSeries.length >= 2 && (
-          <div className="ca-card">
-            <h2 className="ca-card-title">Recorded price trend</h2>
-            <PriceChart series={chartSeries} />
-            <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 6 }}>
-              What the supplier actually charged, by quarter. Red means the price rose — a rising input cost is
-              the buyer-side negative. Compare it against the should-cost in Evolution.
-            </div>
-          </div>
-        )}
-
-        {/* Price change analyzer */}
+        {/* Price change analysis */}
         <div className="ca-card">
-          <h2 className="ca-card-title">Price change analyzer</h2>
+          <h2 className="ca-card-title">Analyse price change</h2>
 
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', marginBottom: 14, flexWrap: 'wrap' }}>
             <div>
@@ -499,7 +477,7 @@ export default function Pricing() {
               </select>
             </div>
             <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={runAnalysis} disabled={loadingAnalysis || rangeInverted}>
-              {loadingAnalysis ? 'Analyzing…' : 'Analyze'}
+              {loadingAnalysis ? 'Analysing…' : 'Analyse'}
             </button>
           </div>
 
@@ -518,11 +496,11 @@ export default function Pricing() {
                     {analysis.fair_change_pct > 0 ? '+' : ''}{analysis.fair_change_pct.toFixed(2)}%
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
-                    What the price should have moved by, given how the linked indices moved over this span.
+                    From the indexes of the formula's lines.
                   </div>
                 </div>
                 <div className="ca-result">
-                  <div className="ca-result-label">Actual price change</div>
+                  <div className="ca-result-label">Price paid change</div>
                   {actualChangePct != null ? (
                     <>
                       <div className="ca-result-big" style={{ color: actualChangePct > 0 ? 'var(--accent2)' : 'var(--accent)' }}>
@@ -544,6 +522,24 @@ export default function Pricing() {
                 </div>
               </div>
 
+              {/* Where the change comes from: each line's contribution, signed
+                  (the bars show its size; red pushes the price up). */}
+              <div style={{ marginBottom: 16 }}>
+                <div className="ca-label" style={{ marginBottom: 8 }}>Contribution to the should-cost change</div>
+                <HBars
+                  ariaLabel="Contribution of each cost line to the should-cost change"
+                  labelWidth={190}
+                  items={analysis.components.map(c => ({
+                    key: c.label,
+                    label: c.label,
+                    sub: `${c.weight.toFixed(1)}% weight`,
+                    value: Math.abs(c.contribution_pct || 0),
+                    display: `${c.contribution_pct > 0 ? '+' : ''}${(c.contribution_pct || 0).toFixed(2)}%`,
+                    color: c.contribution_pct > 0 ? 'var(--accent2)' : 'var(--accent)',
+                  }))}
+                />
+              </div>
+
               <div className="ca-grid-scroll">
                 <table className="ca-table">
                   <caption className="ca-sr-only">
@@ -551,7 +547,7 @@ export default function Pricing() {
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">Component</th>
+                      <th scope="col">Cost line</th>
                       <th scope="col" className="right">Weight</th>
                       <th scope="col" className="right">Index ({analysis.from_label})</th>
                       <th scope="col" className="right">Index ({analysis.to_label})</th>
@@ -603,7 +599,7 @@ export default function Pricing() {
 
           {!analysis && !loadingAnalysis && !analysisError && (
             <div style={{ color: 'var(--text-secondary)', fontSize: 12, padding: '20px 0', textAlign: 'center' }}>
-              Pick a period range and run the analysis to see what a fair price change would have been, based on how the linked indices moved.
+              Choose two quarters: the should-cost change from the indexes, line by line, beside the change in price paid.
             </div>
           )}
         </div>

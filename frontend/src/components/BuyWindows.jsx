@@ -112,7 +112,10 @@ export default function BuyWindows({ data, loading, error }) {
                   </td>
                   <td className="center"><BuySignalBadge signal={w.signal} /></td>
                   <td className="center">
-                    <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => navigate(`/cost-models/${w.cost_model_id}/evolution`)}>Evolution</button>
+                    <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                      <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => navigate(`/portfolio/${w.cost_model_id}`)}>View</button>
+                      <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => navigate(`/cost-models/${w.cost_model_id}/evolution`)}>Evolution</button>
+                    </div>
                   </td>
                 </tr>
               );

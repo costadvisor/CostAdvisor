@@ -8,11 +8,18 @@ class SupplierCreate(BaseModel):
     country: str | None = None
 
 
+class ProducerLinkIn(BaseModel):
+    """Set (a producer id) or clear (null) which catalogue producer a team
+    supplier is (consolidation C2)."""
+    producer_id: uuid.UUID | None = None
+
+
 class SupplierOut(BaseModel):
     id: int
     team_id: uuid.UUID
     name: str
     country: str | None
+    producer_id: uuid.UUID | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

@@ -23,7 +23,7 @@ export default function DetailHeader({
   const onBack = () => {
     if (backTo) navigate(backTo);
     else if (window.history.length > 1) navigate(-1);
-    else navigate('/dashboard');
+    else navigate('/home');
   };
   const trail = (crumbs || []).filter(Boolean);
 

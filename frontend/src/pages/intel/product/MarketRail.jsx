@@ -8,6 +8,8 @@ import { Gauge, MonthBars } from '../../../components/charts';
 
 const regionName = (code) => REGION_LABELS[normalizeRegion(code)] || code;
 
+/* The latest index level, the formula's size, and its review status (shown
+ * to every reader again, as on staging 4b5f765). */
 function Snapshot({ data }) {
   const s = data.snapshot;
   if (!s) return null;
@@ -15,13 +17,13 @@ function Snapshot({ data }) {
   return (
     <Panel title="Market snapshot" caption={regionName(s.region || data.region)}>
       <div className="ix-kpis two">
-        <KpiTile label="Should-cost index, latest month" value={fmt.index(s.index_latest)}
+        <KpiTile label="Cost index, latest month" value={fmt.index(s.index_latest)}
           sub={`${s.region || data.region} · ${fmt.month(s.index_latest_period)} · base 100 = Jan 2023`} />
-        <KpiTile label="Cost lines" value={fmt.num(s.cost_lines)} sub="in this recipe, margin included" />
+        <KpiTile label="Cost lines" value={fmt.num(s.cost_lines)} sub="in this formula, margin included" />
         <KpiTile label="Regions" value={fmt.num(s.regions)} sub="priced for this product" />
         <KpiTile label="Review status" value={signedOff ? 'Signed off' : 'Pending'}
           tone={signedOff ? 'good' : 'warn'}
-          sub={signedOff ? 'Recipe signed off by a reviewer' : (s.review_status_label || 'Pending review')} />
+          sub={signedOff ? 'Formula signed off by a reviewer' : (s.review_status_label || 'Pending review')} />
       </div>
     </Panel>
   );
@@ -77,7 +79,7 @@ function SeasonVol({ data }) {
               value={v.percentile}
               valueLabel={`${fmt.ordinal(v.percentile)} percentile`}
               labels={{ left: 'Low', right: 'High' }}
-              ariaLabel={`Volatility: ${fmt.ordinal(v.percentile)} percentile of the index library`}
+              ariaLabel={`Volatility: ${fmt.ordinal(v.percentile)} percentile of the indexes in the Library`}
             />
           ) : (
             <div className="ixd-rail-note">{v.reason || 'Not in the source data'}</div>
@@ -89,12 +91,12 @@ function SeasonVol({ data }) {
   );
 }
 
-/* An imported recipe whose series resolve grades "high" until an expert
+/* An imported formula whose series resolve grades "high" until an expert
  * reviews it (a pricing gap caps it at medium), so the grade says where it
  * comes from. */
 const IMPORTED_HIGH_TIP = 'Cost lines priced on a stand-in (proxy) index do not lower this grade yet, '
-  + 'so every imported recipe whose series resolve is graded high until an expert reviews it. '
-  + 'Index sources, on the Product Intelligence tab, notes where an index stands in.';
+  + 'so every imported formula whose series resolve is graded high until an expert reviews it. '
+  + 'Index sources, on the Product details tab, notes where an index stands in.';
 
 function Confidence({ data }) {
   const t = data.trust;
@@ -159,7 +161,7 @@ function Variants({ data, product, onVariantChange }) {
   const recipe = data.variants || [];
   if (rows.length < 2 && recipe.length < 2) return null;
   return (
-    <Panel title="Variants" caption={rows.length > 1 ? 'Cost delta vs base form' : `Recipe variants · ${data.region}`} flush>
+    <Panel title="Variants" caption={rows.length > 1 ? 'Cost delta vs base form' : `Formula variants · ${data.region}`} flush>
       {rows.length > 1 && (
         <div className="ixd-vars">
           {rows.map((r) => {
@@ -194,7 +196,7 @@ function Variants({ data, product, onVariantChange }) {
                 onClick={() => !on && onVariantChange?.(v)}>
                 <div className="ixd-var-main">
                   <div className="ixd-var-name">{v.charAt(0).toUpperCase() + v.slice(1)}</div>
-                  <div className="ixd-var-spec">Separate recipe in {regionName(data.region)}</div>
+                  <div className="ixd-var-spec">Separate formula in {regionName(data.region)}</div>
                 </div>
                 {on && <StatusBadge status="Shown" tone="info" />}
               </button>

@@ -13,7 +13,7 @@ from app.routers.auth import get_current_user
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut, TaxonomyRef
 from app.services.audit import log_event
 from app.services.effective_lines import effective_lines
-from app.services.permissions import require_permission
+from app.services.permissions import has_permission, require_permission
 
 router = APIRouter()
 
@@ -93,6 +93,253 @@ def _template_gives_line(db: Session, template_id: uuid.UUID | None) -> bool:
     origin = db.query(FormulaTemplate.product_line_id).filter(
         FormulaTemplate.id == t.origin_id).first()
     return origin is not None and origin.product_line_id is not None
+
+
+# ── My products / My suppliers: the team's supply lines as one working list ──
+#
+# One read feeds both lists (/portfolio and /suppliers), so a supplier's total
+# on one page is the sum of its lines on the other. Nothing is computed twice:
+#   - should-cost now, last price paid, gap and the threshold flags come from
+#     the portfolio summary (routers/portfolio._portfolio_summary);
+#   - the Library page (pid → card), product line and yearly spend come from
+#     the strategy engine (services/strategy.TeamContext);
+#   - the catalogue producer behind a team supplier is
+#     supplier_trust.team_producer_map, and whether that producer makes this
+#     chemical is the Library snapshot's maker links.
+#
+# The two money figures: "€ a year at today's gap" is the summary's per_year
+# (the per-unit gap × the volume of the last four quarters with a volume), and
+# Spend is the strategy engine's yearly spend over the same quarters, each
+# quarter's price × that quarter's volume (product_home.year_window). A line
+# with no volume has no yearly figure ("—"), never a filled-in one.
+#
+# Each line also carries its one next step (product_home.next_step), the same
+# key its product page header shows.
+
+HISTORY_QUARTERS = 8
+
+
+def _period_label(y: int | None, q: int | None) -> str | None:
+    return f"Q{q}-{str(y)[-2:]}" if y and q else None
+
+
+def team_supply_lines(db: Session, team_id: uuid.UUID, *, history: bool = False,
+                      supplier_numbers: bool = False, can_act: bool = True) -> dict:
+    """Every team product with its supply lines (one per cost model).
+
+    A line's `status` is the portfolio summary's (routers.portfolio.line_status):
+    one "needs an answer" rule for every page, so an Agreed line is never
+    "above" here. Agreed lines carry their recorded `outcome`. A line's
+    `next_step` is product_home.next_step's; `can_act` is whether the reader
+    may record prices and outcomes (cost_models.edit and prices.edit), as the
+    product page asks it.
+
+    With `supplier_numbers`, also returns per supplier the money-weighted gap
+    over Spend's year, the last four quarters with a volume (services.strategy
+    TeamContext.numbers_for, the figure "Where we stand" shows).
+
+    Pure read; call it inside `index_lookup_cache()` and before the request
+    commits (RLS context is transaction-local)."""
+    from collections import Counter, defaultdict
+
+    from app.models.actual_volume import ActualVolume
+    from app.models.chemical_family import ChemicalFamily as _Family
+    from app.routers.portfolio import _portfolio_summary
+    from app.services.costing_engine import quantity_in_product_unit, should_cost_for_period
+    from app.services.catalog_visibility import EVIDENCE_LABEL_TEXT
+    from app.services.intel_reference import get_snapshot
+    from app.services.journey_home_price import agreed_outcome
+    from app.services.product_home import next_step, year_window
+    from app.services.strategy import TeamContext
+    from app.services.supplier_trust import team_producer_map
+    from app.services.thresholds import effective_threshold
+
+    ctx = TeamContext(db, team_id)
+    spend = ctx.spend()
+    summary = _portfolio_summary(db, team_id, ctx.currency)
+    by_cm = {m.cost_model_id: m for m in summary.models}
+    threshold = effective_threshold(db, team_id)
+    producers = team_producer_map(db, team_id)
+    snap = get_snapshot(db)
+
+    cms = {cm.id: (cm, tp) for tp in ctx.portfolio for cm in tp.cost_models}
+    volumes: dict = defaultdict(dict)
+    if cms:
+        for cm_id, y, q, vol, unit in db.query(
+            ActualVolume.cost_model_id, ActualVolume.year, ActualVolume.quarter,
+            ActualVolume.volume, ActualVolume.unit,
+        ).filter(ActualVolume.cost_model_id.in_(list(cms))):
+            volumes[cm_id][(y, q)] = (float(vol), unit)
+
+    family_ids = {tp.family_id for tp in ctx.portfolio if tp.family_id is not None}
+    family_names = dict(db.query(_Family.id, _Family.name).filter(
+        _Family.id.in_(family_ids)).all()) if family_ids else {}
+
+    def maker_evidence(producer_id, pid):
+        """How the Library knows this producer makes this chemical, or None."""
+        if not producer_id or not pid:
+            return None
+        card = snap.card_of.get(pid)
+        codes = set(snap.behind_card.get(card, [])) if card else set()
+        codes.add(pid)
+        rank = {"verified": 0, "not_audited": 1, "weak": 2, "family_only": 3,
+                "distributor": 4, "not_counted": 5}
+        found = [lk.evidence_label for lk in snap.links_by_producer.get(producer_id, [])
+                 if lk.code in codes]
+        if not found:
+            return None
+        best = min(found, key=lambda e: rank.get(e, 9))
+        return {"code": best, "label": EVIDENCE_LABEL_TEXT.get(best, best)}
+
+    def status_of(m) -> str:
+        # The summary row carries the one rule's answer (line_status).
+        if m is None:
+            return "no_model"
+        return m.status or "no_price"
+
+    as_of_counter: Counter = Counter()
+    products_out = []
+    for tp in ctx.portfolio:
+        card = snap.card_of.get(tp.pid) if tp.pid else None
+        lines = []
+        for cm in tp.cost_models:
+            m = by_cm.get(cm.id)
+            ms = spend.get(cm.id)
+            gap = m.gap if m else None
+            # One money figure (C6): the summary's per_year (today's gap × the
+            # last four quarters with a volume), the number the J1 home, My
+            # products and the product page show, over its own volume. Without
+            # a summary row (no formula yet), the same quarters are counted here.
+            if m and m.volume_4q is not None:
+                vol_4q, has_vol = m.volume_4q, True
+            else:
+                qty = {k: quantity_in_product_unit(v[0], v[1], tp.product.unit)
+                       for k, v in volumes[cm.id].items()}
+                window = year_window(qty)
+                vol_4q, has_vol = sum(qty[p] for p in window), bool(window)
+            if m and m.per_year is not None:
+                money = m.per_year
+            else:
+                money = gap * vol_4q if (gap is not None and has_vol) else None
+            producer_id = producers.get(cm.supplier_id) if cm.supplier_id else None
+            if m and m.latest_actual_year:
+                as_of_counter[(m.latest_actual_year, m.latest_actual_quarter)] += 1
+            row = {
+                "cost_model_id": str(cm.id),
+                "supplier_id": cm.supplier_id,
+                "supplier_name": cm.supplier.name if cm.supplier else None,
+                "producer_id": str(producer_id) if producer_id else None,
+                "maker_evidence": maker_evidence(producer_id, tp.pid),
+                "destination": cm.destination_country or cm.destination_region,
+                "region": cm.region,
+                "incoterm": cm.incoterm,
+                "currency": cm.currency,
+                "unit": tp.product.unit,
+                "should_cost": m.current_should_cost if m else None,
+                "should_cost_period": _period_label(m.as_of_year, m.as_of_quarter) if m else None,
+                "last_price": m.latest_actual_price if m else None,
+                "last_price_period": _period_label(m.latest_actual_year, m.latest_actual_quarter) if m else None,
+                "gap": gap,
+                "gap_pct": m.gap_pct if m else None,
+                "volume_4q": round(vol_4q, 1) if has_vol else None,
+                "money_per_year": round(money, 2) if money is not None else None,
+                # Yearly spend in the team's reporting currency (strategy rule).
+                "spend_per_year": round(ms.value, 2) if (ms and ms.has_volume) else None,
+                "status": status_of(m) if m else "no_formula",
+                "negotiation_state": cm.negotiation_state or "none",
+                # The product page header's next step for this line (one rule).
+                "next_step": next_step(
+                    negotiation_state=cm.negotiation_state, has_price=bool(ms and ms.prices),
+                    past_threshold=bool(m and m.flag_price_drift), gap=gap, can_act=can_act),
+                # What an Agreed line settled at (the product home's outcome).
+                "outcome": agreed_outcome(db, cm) if cm.negotiation_state == "agreed" else None,
+            }
+            if history and m:
+                hist = []
+                for (y, q) in sorted(ms.prices if ms else {})[-HISTORY_QUARTERS:]:
+                    sc = should_cost_for_period(db, cm, y, q)
+                    hist.append({"period": _period_label(y, q), "price": ms.prices[(y, q)],
+                                 "should_cost": round(sc, 4) if sc else None})
+                row["history"] = hist
+            lines.append(row)
+        lines.sort(key=lambda r: (-(r["money_per_year"] or 0), -(r["gap_pct"] or -1e9)))
+        above = [r for r in lines if (r["money_per_year"] or 0) > 0]
+        ccys = {r["currency"] for r in lines}
+        products_out.append({
+            "product_id": str(tp.product.id),
+            "name": tp.product.name,
+            "reference": tp.product.formula,
+            "unit": tp.product.unit,
+            "family": {"id": tp.family_id, "name": family_names.get(tp.family_id)} if tp.family_id else None,
+            "line_name": tp.line_name,
+            "library_pid": card,
+            "library_name": tp.template.name if (tp.template and card) else None,
+            "currency": next(iter(ccys)) if len(ccys) == 1 else None,
+            # Money only adds up within one currency.
+            "money_per_year": round(sum(r["money_per_year"] for r in above), 2)
+            if (above and len(ccys) == 1) else None,
+            "spend_per_year": round(sum(r["spend_per_year"] or 0 for r in lines), 2)
+            if any(r["spend_per_year"] for r in lines) else None,
+            "worst_status": next((s for s in ("above", "watch", "agreed", "no_price", "on_target", "below",
+                                              "no_formula")
+                                  if any(r["status"] == s for r in lines)), "no_model"),
+            "lines": lines,
+        })
+    products_out.sort(key=lambda p: (-(p["money_per_year"] or 0), p["name"].lower()))
+
+    all_lines = [r for p in products_out for r in p["lines"]]
+    same_ccy = {r["currency"] for r in all_lines} <= {ctx.currency}
+    as_of = as_of_counter.most_common(1)[0][0] if as_of_counter else None
+
+    by_supplier_gap = None
+    if supplier_numbers:
+        pairs = [(tp, cm) for tp in ctx.portfolio for cm in tp.cost_models if cm.supplier_id is not None]
+        by_supplier_gap = {}
+        for sid in {cm.supplier_id for _tp, cm in pairs}:
+            n = ctx.numbers_for([(tp, cm) for tp, cm in pairs if cm.supplier_id == sid])
+            by_supplier_gap[sid] = {"gap_pct": n["gap_pct"], "above_per_year": n["above_per_year"]}
+
+    return {
+        "currency": ctx.currency,
+        "latest_priced_quarter": _period_label(*as_of) if as_of else None,
+        "threshold": {"value": threshold.value, "is_pct": threshold.is_pct},
+        "illustrative": ctx.illustrative,
+        "totals": {
+            "products": len(products_out),
+            "lines": len(all_lines),
+            "lines_above": sum(1 for r in all_lines if r["status"] == "above"),
+            "lines_watch": sum(1 for r in all_lines if r["status"] == "watch"),
+            "lines_agreed": sum(1 for r in all_lines if r["status"] == "agreed"),
+            # Summed only when every line is in the reporting currency.
+            "money_per_year": round(sum(r["money_per_year"] for r in all_lines
+                                        if (r["money_per_year"] or 0) > 0), 2) if same_ccy else None,
+            "spend_per_year": round(sum(r["spend_per_year"] or 0 for r in all_lines), 2),
+            "mixed_currencies": not same_ccy,
+        },
+        "products": products_out,
+        **({"supplier_gaps": by_supplier_gap} if by_supplier_gap is not None else {}),
+    }
+
+
+@router.get("/working-list")
+def working_list(
+    team_id: uuid.UUID,
+    history: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """My products: every product with its supplier lines, live should-cost,
+    last price paid, gap, money per year and status (see team_supply_lines).
+    Registered before `/{product_id}` so the literal path is not read as a UUID."""
+    from app.services.data_resolver import index_lookup_cache
+
+    require_permission(db, current_user, team_id, "costing.view")
+    can_act = (has_permission(db, current_user, team_id, "cost_models.edit")
+               and has_permission(db, current_user, team_id, "prices.edit"))
+    with index_lookup_cache():
+        out = team_supply_lines(db, team_id, history=history, can_act=can_act)
+    out["can_edit_products"] = has_permission(db, current_user, team_id, "products.edit")
+    return out
 
 
 @router.get("/", response_model=list[ProductOut])

@@ -1,8 +1,16 @@
+import Chip from '../ui/Chip';
 import { pct as fmtPct, trend as trendOf } from './fmt';
 import {
   gemstone, gemstoneColor, normalizeKraljicBadge, kraljicQuadrant, KRALJIC_QUADRANTS,
 } from './palette';
 import { STATUS_LABELS, STATUS_TONES } from './vocab';
+
+/* The badges are thin wrappers over the shared Chip (components/ui): Chip
+ * draws them, and each keeps its ix-badge class names so page styles written
+ * against them still apply. Kraljic and gemstone tags keep their own palettes.
+ * A plain badge is a small chip; size="lg" is a regular one. */
+const chipSize = (size) => (size === 'lg' ? 'md' : 'sm');
+const TREND_TONE = { up: 'bad', down: 'good', flat: 'neutral' };
 
 /* Trend over a period: ↑ +9.7% / ↓ −5.8% / → 0.0%. A rising cost reads as risk
  * (the app's own index colouring: up = --accent2, down = --accent).
@@ -14,10 +22,11 @@ export function TrendBadge({ pct, dir: dirProp, threshold = 2, arrow = true, siz
   const dir = TREND_DIRS.has(dirProp) ? dirProp : pct == null ? 'flat' : trendOf(pct, threshold);
   const glyph = dir === 'up' ? '↑' : dir === 'down' ? '↓' : '→';
   return (
-    <span className={`ix-badge trend-${dir}${size === 'lg' ? ' lg' : ''}`} title={title}>
+    <Chip tone={TREND_TONE[dir]} size={chipSize(size)} title={title}
+      className={`ix-badge trend-${dir}${size === 'lg' ? ' lg' : ''}`}>
       {arrow && <span aria-hidden>{glyph}</span>}
       {pct == null ? '—' : fmtPct(pct)}
-    </span>
+    </Chip>
   );
 }
 
@@ -26,17 +35,18 @@ export function TrendBadge({ pct, dir: dirProp, threshold = 2, arrow = true, siz
  * carries a number (house rules 4 and 10b). The description, when the payload
  * has one, is the tooltip. */
 const SUPPLY_TONES = new Set(['green', 'green-amber', 'amber', 'grey']);
+const SUPPLY_CHIP_TONE = { green: 'good', 'green-amber': 'good', amber: 'warn', grey: 'neutral' };
 export function SupplyBadge({ status, size, title }) {
   if (!status) return null;
   const code = status.code;
   const tone = SUPPLY_TONES.has(status.tone) ? status.tone : (STATUS_TONES[code] || 'grey');
   const label = status.label || STATUS_LABELS[code] || code;
   return (
-    <span className={`ix-badge plain sup sup-${tone}${size === 'lg' ? ' lg' : ''}`}
-      title={title ?? status.description ?? label}>
-      <span className="sup-dot" aria-hidden />
+    <Chip tone={SUPPLY_CHIP_TONE[tone]} size={chipSize(size)} title={title ?? status.description ?? label}
+      className={`ix-badge plain sup sup-${tone}${size === 'lg' ? ' lg' : ''}`}>
+      <span className="ui-chip-dot sup-dot" aria-hidden />
       {label}
-    </span>
+    </Chip>
   );
 }
 
@@ -60,7 +70,12 @@ export function StatusBadge({ status, tone, size, title }) {
   const t = tone || STATUS_TONE[key] || 'neutral';
   const label = String(status).replace(/_/g, ' ');
   const text = label.charAt(0).toUpperCase() + label.slice(1);
-  return <span className={`ix-badge plain st-${t}${size === 'lg' ? ' lg' : ''}`} title={title}>{text}</span>;
+  return (
+    <Chip tone={t === 'struck' ? 'bad' : t} size={chipSize(size)} title={title}
+      className={`ix-badge plain st-${t}${t === 'struck' ? ' is-struck' : ''}${size === 'lg' ? ' lg' : ''}`}>
+      {text}
+    </Chip>
+  );
 }
 
 /* Kraljic position badge. Pass the playbook's `kraljic` object

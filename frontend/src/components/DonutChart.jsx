@@ -1,24 +1,7 @@
-export default function DonutChart({ segments, size = 150 }) {
-  const r = size * 0.375;
-  const cx = size / 2, cy = size / 2;
-  const circ = 2 * Math.PI * r;
-  let offset = 0;
+import Donut from './charts/Donut';
 
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: 'rotate(-90deg)' }}>
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--surface2)" strokeWidth={size * 0.17} />
-      {segments.map((seg, i) => {
-        const len = circ * seg.pct;
-        const el = (
-          <circle key={i} cx={cx} cy={cy} r={r} fill="none"
-            stroke={seg.color} strokeWidth={size * 0.17}
-            strokeDasharray={`${len} ${circ - len}`}
-            strokeDashoffset={-offset}
-          />
-        );
-        offset += len;
-        return el;
-      })}
-    </svg>
-  );
+/* The cost builder's ring of shares. Built on the chart kit's Donut; the
+ * props are unchanged: segments [{ pct (0..1), color }], size (default 150). */
+export default function DonutChart({ segments, size = 150 }) {
+  return <Donut segments={segments} size={size} ariaLabel="Share of each cost line" />;
 }

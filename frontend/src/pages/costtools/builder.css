@@ -1,0 +1,47 @@
+/* The cost model builder's layout (was inline grids, which a phone could not
+ * reflow: the page scrolled sideways at 390px). Theme tokens only. */
+
+.cmb-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.cmb-col { min-width: 0; }
+.cmb-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cmb-3col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.cmb-incoterm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; margin-bottom: 12px; }
+.cmb-margin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 70px 70px; gap: 12px; margin-bottom: 12px; align-items: flex-end; }
+.cmb-comp-edit {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 60px 80px 90px 30px;
+  gap: 8px; margin-bottom: 6px; align-items: center;
+}
+.cmb-comp-view {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px 90px;
+  gap: 8px; margin-bottom: 6px; align-items: center;
+}
+.cmb-comp-view > span { overflow-wrap: anywhere; }
+.cmb-donut { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+
+/* One column: the price and its composition first (the chart before the tables). */
+@media (max-width: 900px) {
+  .cmb-grid { grid-template-columns: minmax(0, 1fr); }
+  .cmb-right { order: -1; }
+}
+
+@media (max-width: 600px) {
+  .cmb-3col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmb-3col > :first-child { grid-column: 1 / -1; }
+  .cmb-incoterm { grid-template-columns: minmax(0, 1fr); }
+  .cmb-margin { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* A cost line reads: its name and weight / cost on one row, its index under the name. */
+  .cmb-comp-view { grid-template-columns: minmax(0, 1fr) 58px 72px; row-gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .cmb-comp-view > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .cmb-comp-view > :nth-child(2) { grid-column: 1; grid-row: 2; }
+  .cmb-comp-view > :nth-child(3) { grid-column: 2; grid-row: 1 / span 2; }
+  .cmb-comp-view > :nth-child(4) { grid-column: 3; grid-row: 1 / span 2; }
+  .cmb-comp-head { border-bottom: 0; }
+
+  /* Editing: name, then the index, then parts · weight · cost · remove. */
+  .cmb-comp-edit { grid-template-columns: minmax(0, 1fr) 64px 72px 30px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .cmb-comp-edit > :nth-child(1) { grid-column: 1 / -1; }
+  .cmb-comp-edit > :nth-child(2) { grid-column: 1 / -1; }
+  .cmb-comp-edit > :nth-child(3) { grid-column: 1; }
+  .cmb-comp-edit.cmb-comp-head { display: none; }
+}

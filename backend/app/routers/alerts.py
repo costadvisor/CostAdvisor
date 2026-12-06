@@ -174,14 +174,64 @@ def delete_subscription(sub_id: uuid.UUID, db: Session = Depends(get_db),
     return {"status": "deleted"}
 
 
-@router.get("/history", response_model=list[AlertEventOut])
+class AlertHistoryRow(AlertEventOut):
+    """A history row with what to do about it (journeys build). Alerts are
+    not delivered on every server (no mail locally), so the history is where
+    a person reads them: each row says where it went and opens the product,
+    index or radar it is about."""
+    next_step: dict | None = None
+    delivery: str = ""
+
+
+def _delivery_words(ev: AlertEvent, mail_on: bool) -> str:
+    if ev.delivered:
+        return {"email": "Sent by e-mail", "slack": "Posted to Slack", "push": "Sent to your device"}.get(
+            ev.channel, "Sent")
+    if ev.channel == "email" and not mail_on:
+        return "Here only: e-mail is off on this server"
+    if ev.channel == "slack":
+        return "Here only: Slack did not take it"
+    return "Here only: not delivered"
+
+
+@router.get("/history", response_model=list[AlertHistoryRow])
 def alert_history(team_id: uuid.UUID, limit: int = 100, db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     require_permission(db, current_user, team_id, "costing.view")
-    return (
+    from app.services.alerts import next_step
+    settings = get_settings()
+    mail_on = bool(settings.smtp_host and settings.smtp_user)
+    rows = (
         db.query(AlertEvent).filter(AlertEvent.team_id == team_id)
         .order_by(AlertEvent.triggered_at.desc()).limit(min(limit, 500)).all()
     )
+    return [
+        AlertHistoryRow(
+            id=ev.id, trigger_type=ev.trigger_type, message=ev.message, detail=ev.detail,
+            channel=ev.channel, delivered=ev.delivered, triggered_at=ev.triggered_at,
+            next_step=next_step(ev.trigger_type, ev.detail),
+            delivery=_delivery_words(ev, mail_on),
+        )
+        for ev in rows
+    ]
+
+
+@router.get("/now")
+def alerts_now(team_id: uuid.UUID, db: Session = Depends(get_db),
+               current_user: User = Depends(get_current_user)):
+    """What the team's default line catches right now, portfolio-wide, without
+    subscribing, writing or sending anything (journeys build). Read-only: safe
+    on any team, and the useful half of alerts on a server with no mail."""
+    require_permission(db, current_user, team_id, "costing.view")
+    from app.services.alerts import preview_team_alerts
+    from app.services.data_resolver import index_lookup_cache
+    thr = effective_threshold(db, team_id)
+    with index_lookup_cache():
+        items = preview_team_alerts(db, team_id)
+    return {
+        "threshold": {"value": thr.value, "unit": thr.unit, "source": thr.source},
+        "items": items,
+    }
 
 
 @router.get("/threshold", response_model=TeamThresholdOut)

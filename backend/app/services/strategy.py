@@ -29,10 +29,11 @@ stands) and add the team's `custom_levers`; objectives take the team's
 objective (pre-selected), else unselected.
 
 **Spend is the team's own money, never platform data.** Annual spend = per
-cost model, the latest four quarters that carry an actual price, each price ×
-that quarter's volume (volume converted to the product's unit, money to the
-reporting currency at that quarter's rate). A quarter with a price and no
-volume adds nothing — the number is never filled in. A quarter with no FX rate
+cost model, the last four quarters with a volume (the year "€ a year at
+today's gap" counts, product_home.year_window), each quarter's price × that
+quarter's volume (volume converted to the product's unit, money to the
+reporting currency at that quarter's rate). A quarter in that year with a
+volume and no price adds nothing — no price is filled in. A quarter with no FX rate
 is added unconverted and recorded against its cost model, so every total says
 whether it is complete (`fx_gaps`, `fx_incomplete`) for exactly the money it
 sums.
@@ -88,7 +89,6 @@ from app.services.fx_converter import get_fx_rate
 from app.services.intelligence import combo_for_cost_model, derive
 from app.services.live_values import LiveText
 from app.services.staleness import reader_note
-from app.services.unit_converter import convert_unit
 
 # A team's own lifecycle for a category. "Active" is the column default.
 RECORD_STATUSES = ("Not started", "Active", "On hold", "Closed")
@@ -353,6 +353,41 @@ class ModelSpend:
     prices: dict[tuple[int, int], float]
     # (currency, period) summed unconverted into `value` (no FX rate).
     fx_gaps: frozenset = frozenset()
+    # Journeys build: the quantity behind `value` (same quarters, product unit).
+    volume: float = 0.0
+
+
+@dataclass
+class ModelGap:
+    """Journeys build: one cost model's price against its should-cost today,
+    and what that gap is worth over a year of the team's own volume.
+
+    "Today" is the costing engine's latest quarter with data (the quarter the
+    portfolio, the product home and the brief price at). The money figure is
+    the gap per unit x the volume behind `ModelSpend.value` (the quarters of
+    the last four with a volume that have a price): "a year at today's gap",
+    never all-time volume."""
+    cost_model: CostModel
+    should_cost: float | None          # per product unit, model currency
+    as_of: tuple[int, int] | None
+    last_price: float | None
+    last_period: tuple[int, int] | None
+    gap_pct: float | None
+    sc_per_year: float | None          # should-cost x the year's volume, reporting ccy
+    actual_per_year: float | None      # last price x the year's volume, reporting ccy
+
+    @property
+    def net_per_year(self) -> float | None:
+        if self.sc_per_year is None or self.actual_per_year is None:
+            return None
+        return self.actual_per_year - self.sc_per_year
+
+    @property
+    def above_per_year(self) -> float:
+        """Money paid above should-cost in a year; a line priced under its
+        should-cost adds nothing (it is not overpaying)."""
+        net = self.net_per_year
+        return max(net, 0.0) if net is not None else 0.0
 
 
 def default_currency(cost_models: list[CostModel]) -> str:
@@ -378,6 +413,7 @@ class TeamContext:
         self.illustrative = is_demo_team(self.team) or any(
             (tp.product.custom_attributes or {}).get("illustrative") for tp in self.portfolio)
         self._spend: dict[uuid.UUID, ModelSpend] | None = None
+        self._gaps: dict[uuid.UUID, ModelGap] = {}
         self._team_industry: dict | None = None
         self._team_industry_done = False
 
@@ -392,6 +428,32 @@ class TeamContext:
 
     def reachable_slugs(self) -> set[str]:
         return {s for tp in self.portfolio for s in tp.slugs}
+
+    def suggestable_slugs(self) -> set[str]:
+        """The playbooks worth suggesting to the team: `reachable_slugs()`
+        less those a product reaches only outside its own chemical family.
+
+        A product line can be keyed to playbooks of other families (aluminium
+        sulphate, an inorganic, is also keyed to Polycarboxylate resins under
+        Plastics & Resins). Per product: when some of its playbooks share its
+        family, only those count; when none does, or the product has no
+        family, all of them count (its spend must not lose every home). A
+        playbook is kept when any product still reaches it. Started
+        categories are never dropped by this: callers add them back."""
+        from app.models.chemical_family import ChemicalFamily
+        fam_ids = {tp.family_id for tp in self.portfolio if tp.family_id is not None}
+        fam_name = dict(self.db.query(ChemicalFamily.id, ChemicalFamily.name).filter(
+            ChemicalFamily.id.in_(fam_ids)).all()) if fam_ids else {}
+        reachable = self.reachable_slugs()
+        pb_family = dict(self.db.query(Playbook.slug, Playbook.family).filter(
+            Playbook.slug.in_(reachable)).all()) if reachable else {}
+        norm = lambda s: (s or "").strip().casefold()  # noqa: E731
+        out: set[str] = set()
+        for tp in self.portfolio:
+            fam = norm(fam_name.get(tp.family_id))
+            same = {s for s in tp.slugs if fam and norm(pb_family.get(s)) == fam}
+            out |= same or tp.slugs
+        return out
 
     def spend(self) -> dict[uuid.UUID, ModelSpend]:
         if self._spend is None:
@@ -414,27 +476,29 @@ class TeamContext:
         ).filter(ActualVolume.cost_model_id.in_(cms)):
             volumes[cm_id][(y, q)] = (float(vol), unit)
 
+        # The year is the product home's (product_home.year_window): the last
+        # four quarters with a volume, each at its own price; a quarter there
+        # with no price adds nothing. So a line's Spend is the same number on
+        # its product page, My products, My suppliers and the categories.
+        from app.services.costing_engine import quantity_in_product_unit
+        from app.services.product_home import paid_in_window
+
         out = {}
         for cm_id, (cm, tp) in cms.items():
             product_unit = tp.product.unit
-            total, has_volume = 0.0, False
+            qty_by_period = {period: quantity_in_product_unit(qty, unit, product_unit)
+                             for period, (qty, unit) in volumes[cm_id].items()}
+            total, has_volume, quantity = 0.0, False, 0.0
             gaps: set[tuple] = set()
-            for period in sorted(prices[cm_id], reverse=True)[:TTM_QUARTERS]:
-                vol = volumes[cm_id].get(period)
-                if vol is None:
-                    continue
-                qty, unit = vol
-                if unit and product_unit and unit != product_unit:
-                    try:
-                        qty = convert_unit(qty, unit, product_unit)
-                    except ValueError:
-                        pass
+            for period, price, qty in paid_in_window(prices[cm_id], qty_by_period, TTM_QUARTERS):
                 has_volume = True
-                total += self.fx(prices[cm_id][period] * qty, cm.currency, period)
+                quantity += qty
+                total += self.fx(price * qty, cm.currency, period)
                 if self.fx.is_gap(cm.currency, period):
                     gaps.add((cm.currency, period))
             out[cm_id] = ModelSpend(cost_model=cm, value=total, has_volume=has_volume,
-                                    prices=prices[cm_id], fx_gaps=frozenset(gaps))
+                                    prices=prices[cm_id], fx_gaps=frozenset(gaps),
+                                    volume=quantity)
         return out
 
     def category_spend(self, slug: str) -> float:
@@ -447,6 +511,137 @@ class TeamContext:
         spend = self.spend()
         return {g for tp in self.products_for(slug) for cm in tp.cost_models
                 if cm.id in spend for g in spend[cm.id].fx_gaps}
+
+    # ── Journeys build: price against should-cost, per cost model ─────────
+
+    def gaps(self, cost_models=None) -> dict[uuid.UUID, ModelGap]:
+        """cost model id -> ModelGap, for `cost_models` (default: the whole
+        team's). Computed once per model per request."""
+        wanted = (cost_models if cost_models is not None
+                  else [cm for tp in self.portfolio for cm in tp.cost_models])
+        missing = [cm for cm in wanted if cm.id not in self._gaps]
+        if missing:
+            self._gaps.update(self._load_gaps(missing))
+        return self._gaps
+
+    def _load_gaps(self, cost_models) -> dict[uuid.UUID, ModelGap]:
+        """Should-cost today from the costing engine (the number the portfolio
+        and the brief show), against the latest price paid. One index memo for
+        the batch: the same index quarter recurs across models."""
+        from app.services.costing_engine import calculate_should_cost, latest_data_quarter
+        from app.services.data_resolver import index_lookup_cache
+        spend = self.spend()
+        out: dict[uuid.UUID, ModelGap] = {}
+        with index_lookup_cache():
+            for cm in cost_models:
+                ms = spend.get(cm.id)
+                sc = as_of = None
+                if cm.current_formula is not None:
+                    try:
+                        y, q = latest_data_quarter(self.db, cm)
+                        sc = calculate_should_cost(self.db, cm, target_year=y,
+                                                   target_quarter=q).should_cost
+                        as_of = (y, q)
+                    except Exception:  # noqa: BLE001 — one model must not sink the page
+                        logger.warning("should-cost failed for cost model %s", cm.id,
+                                       exc_info=True)
+                        sc = None
+                last_period = max(ms.prices) if ms and ms.prices else None
+                last_price = ms.prices[last_period] if last_period else None
+                gap_pct = ((last_price / sc - 1) * 100
+                           if last_price is not None and sc else None)
+                vol = ms.volume if ms else 0.0
+                sc_year = act_year = None
+                if sc and last_price is not None and vol > 0:
+                    sc_year = self.fx(sc * vol, cm.currency, last_period)
+                    act_year = self.fx(last_price * vol, cm.currency, last_period)
+                out[cm.id] = ModelGap(
+                    cost_model=cm, should_cost=sc, as_of=as_of, last_price=last_price,
+                    last_period=last_period, gap_pct=gap_pct,
+                    sc_per_year=sc_year, actual_per_year=act_year)
+        return out
+
+    def category_models(self, slug: str) -> list[tuple[TeamProduct, CostModel]]:
+        return [(tp, cm) for tp in self.products_for(slug) for cm in tp.cost_models]
+
+    def numbers_for(self, models) -> dict:
+        """Spend, the gap to should-cost and supplier concentration over a set
+        of (team product, cost model) pairs.
+
+        `above_per_year` sums the lines priced above should-cost only (a line
+        under its should-cost adds nothing). `gap_pct` is that same money as a
+        share of the spend on the lines that have a should-cost to compare
+        with: €5.9k above on €449k of spend reads +1.3%, so the % beside the
+        euros is the euros. It is gross, like the euros: a line under its
+        should-cost does not offset one above it.
+
+        `net_gap_pct` is the money-weighted net gap, (paid - should-cost) /
+        should-cost over the year's volume on every compared line, where lines
+        under should-cost do offset the rest (the figure `gap_pct` was before
+        the journeys fix round)."""
+        spend, gaps = self.spend(), self.gaps([cm for _tp, cm in models])
+        total = above = sc_year = act_year = compared = 0.0
+        by_supplier: Counter = Counter()
+        names: dict[int | None, str | None] = {}
+        for _tp, cm in models:
+            ms, g = spend.get(cm.id), gaps.get(cm.id)
+            value = ms.value if ms else 0.0
+            total += value
+            by_supplier[cm.supplier_id] += value
+            names[cm.supplier_id] = cm.supplier.name if cm.supplier else None
+            if g is not None and g.sc_per_year is not None:
+                above += g.above_per_year
+                sc_year += g.sc_per_year
+                act_year += g.actual_per_year
+                compared += value
+        top = None
+        named = [(sid, v) for sid, v in by_supplier.items() if v > 0]
+        if named and total > 0:
+            sid, v = sorted(named, key=lambda kv: (-kv[1], str(kv[0])))[0]
+            top = {"supplier_id": sid, "name": names.get(sid) or "No supplier set",
+                   "share_pct": round(100.0 * v / total, 1), "value": round(v, 2)}
+        return {
+            "spend": round(total, 2),
+            "above_per_year": round(above, 2),
+            "gap_pct": round(100.0 * above / compared, 1) if compared > 0 else None,
+            "net_gap_pct": round((act_year / sc_year - 1) * 100, 1) if sc_year else None,
+            "top_supplier": top,
+            "suppliers": len(named),
+        }
+
+    def category_numbers(self, slug: str) -> dict:
+        return self.numbers_for(self.category_models(slug))
+
+    def model_lines(self, models) -> list[dict]:
+        """One row per cost model (a product bought from one supplier for one
+        site): spend and the gap. Largest spend first. `cost_model_id` is the
+        product home's address (/portfolio/:id)."""
+        spend, gaps = self.spend(), self.gaps([cm for _tp, cm in models])
+        total = sum(spend[cm.id].value for _tp, cm in models if cm.id in spend)
+        rows = []
+        for tp, cm in models:
+            ms, g = spend.get(cm.id), gaps.get(cm.id)
+            value = ms.value if ms else 0.0
+            rows.append({
+                "cost_model_id": cm.id, "product_id": tp.product.id, "product": tp.product.name,
+                "pid": tp.pid, "supplier_id": cm.supplier_id,
+                "supplier": cm.supplier.name if cm.supplier else None,
+                "site": cm.destination_country, "region": cm.destination_region or cm.region,
+                "currency": cm.currency, "unit": tp.product.unit,
+                "spend": round(value, 2),
+                "share_pct": round(100.0 * value / total, 1) if total else 0.0,
+                "has_volume": bool(ms and ms.has_volume),
+                "volume": round(ms.volume, 2) if ms else 0.0,
+                "should_cost": round(g.should_cost, 4) if g and g.should_cost else None,
+                "should_cost_as_of": period_label(g.as_of) if g and g.as_of else None,
+                "last_price": round(g.last_price, 4) if g and g.last_price is not None else None,
+                "last_price_period": period_label(g.last_period) if g and g.last_period else None,
+                "gap_pct": round(g.gap_pct, 1) if g and g.gap_pct is not None else None,
+                "above_per_year": round(g.above_per_year, 2) if g else 0.0,
+                "net_per_year": round(g.net_per_year, 2) if g and g.net_per_year is not None else None,
+            })
+        rows.sort(key=lambda r: (-r["spend"], r["product"], r["supplier"] or ""))
+        return rows
 
 
 def team_industry(db: Session, portfolio: list[TeamProduct]) -> dict | None:
@@ -511,6 +706,10 @@ def _authored_row(lever: PlaybookLever, score: LeverScore | None, objectives: li
         "applies": applies, "ease": ease, "savings_score": savings,
         "savings_value": float(s.savings_value) if s and s.savings_value is not None else None,
         "status": _pick(s.status if s else None, lever.default_status),
+        # Journeys build: what the team itself decided (None = the playbook's
+        # default stands), so "chosen" never counts a playbook pre-fill.
+        "team_status": s.status if s else None,
+        "team_applies": s.applies if s else None,
         "notes": _pick(s.notes if s else None, fill(lever.default_notes)),
         "objectives": _objective_refs(objectives), "scales": lever.scales,
         "custom": False, "overridden": overridden,
@@ -533,6 +732,7 @@ def _custom_row(c: CustomLever, actions_count: int) -> dict:
         "applies": c.applies, "ease": c.ease, "savings_score": c.savings_score,
         "savings_value": float(c.savings_value) if c.savings_value is not None else None,
         "status": c.status, "notes": c.notes,
+        "team_status": c.status, "team_applies": c.applies,
         "objectives": _objective_refs(c.objectives), "scales": None,
         "custom": True, "overridden": False,
         "plotted": bool(c.applies and c.ease and c.savings_score),
@@ -584,6 +784,7 @@ def merged_levers(db: Session, team_id: uuid.UUID, slugs) -> dict[str, list[dict
         for i, r in enumerate(items, start=1):
             r.pop("_sort")
             r["number"] = i
+            r["decision"] = lever_decision(r)
     return rows
 
 
@@ -602,6 +803,42 @@ def lever_groups(levers: list[dict]) -> list[dict]:
 
 def is_open_opportunity(row: dict) -> bool:
     return row["status"] in OPEN_LEVER_STATUSES and row["applies"] is not False
+
+
+def lever_counts(levers: list[dict]) -> dict:
+    """The lever counts every J2 screen shows, from one rule so the tab
+    badge, the category card, the Strategy list and the levers page agree.
+
+    `to_decide` = levers the team has not answered yet (`decision` None), the
+    levers page's "N of M still to decide" and its "To decide" filter. A
+    playbook pre-fill ("Identified", "does not apply") is a hint, not an
+    answer, so it never moves a lever out of `to_decide`.
+    `open_opportunities` is the playbook status rule (kept for old clients)."""
+    return {
+        "lever_count": len(levers),
+        "open_opportunities": sum(1 for r in levers if is_open_opportunity(r)),
+        "chosen_levers": sum(1 for r in levers if r["decision"] == "yes"),
+        "decided_levers": sum(1 for r in levers if r["decision"] is not None),
+        "to_decide": sum(1 for r in levers if r["decision"] is None),
+    }
+
+
+# Journeys build: the team's own answer on a lever, from what it saved.
+#   yes   = Approved or Actioned by the team, or it already has actions
+#   later = Under evaluation, set by the team ("not now")
+#   no    = the team said it does not apply, or rejected it
+#   None  = not decided yet (the playbook's pre-fill is only a hint)
+CHOSEN_STATUSES = ("Approved", "Actioned")
+
+
+def lever_decision(row: dict) -> str | None:
+    if row.get("team_applies") is False or row.get("team_status") == "Rejected":
+        return "no"
+    if row.get("team_status") in CHOSEN_STATUSES or row.get("actions_count"):
+        return "yes"
+    if row.get("team_status") == "Under evaluation":
+        return "later"
+    return None
 
 
 # ── Objectives overlay ───────────────────────────────────────────────────────
@@ -698,7 +935,7 @@ def category_rows(ctx: TeamContext, slugs) -> dict[str, dict]:
             "currency": ctx.currency,
             # Some of `annual_spend` was summed unconverted (no FX rate).
             "fx_incomplete": bool(ctx.category_fx_gaps(slug)),
-            "open_opportunities": sum(1 for r in levers.get(slug, []) if is_open_opportunity(r)),
+            **lever_counts(levers.get(slug, [])),
             "actions_in_progress": in_progress[slug],
             "actions_overdue": overdue[slug],
             "owner": user_ref(owners.get(rec.owner_user_id)) if rec else None,
@@ -715,7 +952,8 @@ def landing(ctx: TeamContext) -> dict:
     db = ctx.db
     adopted_slugs = {slug for (slug,) in db.query(StrategyRecord.playbook_slug).filter(
         StrategyRecord.team_id == ctx.team_id)}
-    reachable = ctx.reachable_slugs()
+    # Suggestions skip playbooks reached only outside a product's own family.
+    reachable = ctx.suggestable_slugs()
     rows = category_rows(ctx, adopted_slugs | reachable)
     adopted = [rows[s] for s in adopted_slugs if s in rows]
     suggested = [rows[s] for s in reachable - adopted_slugs if s in rows]
@@ -825,6 +1063,18 @@ def category_detail(ctx: TeamContext, playbook: Playbook) -> dict:
 
     levers = merged_levers(db, ctx.team_id, [slug]).get(slug, [])
     groups = lever_groups(levers)
+    # Journeys build: the lines an action can concern (product x supplier x
+    # site), the address of each product's home (its largest line) and the
+    # team's headline numbers, for the levers' "why first" and the plan.
+    models = ctx.category_models(slug)
+    lines_out = ctx.model_lines(models)
+    home_cm: dict[uuid.UUID, uuid.UUID] = {}
+    for r in lines_out:                       # largest spend first
+        home_cm.setdefault(r["product_id"], r["cost_model_id"])
+    biggest_gap = max((r for r in lines_out if r["above_per_year"] > 0),
+                      key=lambda r: r["above_per_year"], default=None)
+    acts = db.query(StrategyAction).filter(
+        StrategyAction.team_id == ctx.team_id, StrategyAction.playbook_slug == slug).all()
     return {
         "playbook_slug": slug, "name": playbook.name, "family": playbook.family,
         "report_slug": playbook.report_slug,
@@ -843,6 +1093,7 @@ def category_detail(ctx: TeamContext, playbook: Playbook) -> dict:
             "line_key": tp.line_key, "line_name": tp.line_name,
             "taxonomy_source": tp.taxonomy_source,
             "cost_model_count": len(tp.cost_models),
+            "home_cost_model_id": home_cm.get(tp.product.id),
         } for tp in team_products],
         "catalogue_products": [{"pid": code, "name": name, "product_line_id": line_id,
                                 "line_key": key_of.get(line_id), "supply_status": status}
@@ -850,7 +1101,19 @@ def category_detail(ctx: TeamContext, playbook: Playbook) -> dict:
         "objectives": objectives_overlay(db, ctx.team_id, slug),
         "gemstones": [{k: g[k] for k in ("code", "name", "colour", "count", "applying")}
                       for g in groups],
-        "lever_count": len(levers),
+        # One rule (lever_counts) for the tab badge, the card and the list.
+        **lever_counts(levers),
+        "actions_total": len(acts),
+        "actions_open": sum(1 for a in acts if a.status != "Done"),
+        "actions_overdue": sum(1 for a in acts if action_is_overdue(a)),
+        "numbers": {**ctx.numbers_for(models), "currency": ctx.currency,
+                    "illustrative": ctx.illustrative,
+                    "biggest_gap": {k: biggest_gap[k] for k in (
+                        "cost_model_id", "product", "supplier", "supplier_id", "site",
+                        "gap_pct", "above_per_year")} if biggest_gap else None},
+        "lines_bought": [{k: r[k] for k in (
+            "cost_model_id", "product_id", "product", "pid", "supplier_id", "supplier", "site",
+            "spend")} for r in lines_out],
     }
 
 
@@ -1063,12 +1326,30 @@ def category_spend(ctx: TeamContext, playbook: Playbook) -> dict:
     conc, note = concentration([s for s in supplier_out if s["value"] > 0])
 
     evolution, base = _evolution(ctx, models)
+    # Journeys build ("Where we stand"): each line bought with its gap to
+    # should-cost, the category's money gap, and per supplier the same.
+    lines_out = ctx.model_lines(models)
+    numbers = ctx.numbers_for(models)
+    producers = _producer_ids(db, ctx.team_id, [s["supplier_id"] for s in supplier_out])
+    for s_row in supplier_out:
+        g = ctx.numbers_for([(tp, cm) for tp, cm in models
+                             if cm.supplier_id == s_row["supplier_id"]])
+        s_row["above_per_year"] = g["above_per_year"]
+        s_row["gap_pct"] = g["gap_pct"]
+        s_row["net_gap_pct"] = g["net_gap_pct"]
+        s_row["producer_id"] = producers.get(s_row["supplier_id"])
+    as_of = max((r["should_cost_as_of"] for r in lines_out if r["should_cost_as_of"]),
+                default=None)
     # The rates missing from the money this response sums.
     gaps = {g for _tp, cm in models if cm.id in spend for g in spend[cm.id].fx_gaps}
     return {
+        "lines": lines_out,
+        "gap": {"above_per_year": numbers["above_per_year"], "gap_pct": numbers["gap_pct"],
+                "net_gap_pct": numbers["net_gap_pct"],
+                "as_of": as_of, "top_supplier": numbers["top_supplier"]},
         "playbook_slug": slug, "currency": ctx.currency, "total": round(total, 2),
         "has_spend": total > 0,
-        "window": f"latest {TTM_QUARTERS} quarters with an actual price, per cost model",
+        "window": f"the last {TTM_QUARTERS} quarters with a volume, each at that quarter's price",
         "by_product": product_out, "by_supplier": supplier_out, "by_site": site_out,
         "concentration": conc, "concentration_note": note,
         "evolution_base": base, "evolution": evolution,
@@ -1127,6 +1408,66 @@ def _evolution(ctx: TeamContext, models) -> tuple[list[dict], str | None]:
     return points, period_label(periods[0])
 
 
+# ── Journeys build: where an action leads ───────────────────────────────────
+
+def _producer_ids(db: Session, team_id: uuid.UUID, supplier_ids) -> dict[int, uuid.UUID]:
+    """supplier id -> the Library producer it resolves to (only the ones
+    asked for; unresolved or ambiguous names are left out). The same rule as
+    `supplier_trust.team_producer_map`, limited to the ids a screen shows."""
+    wanted = {sid for sid in supplier_ids if sid}
+    if not wanted:
+        return {}
+    from app.services.producers import resolve_raw_name
+    out: dict[int, uuid.UUID] = {}
+    for sid, name in db.query(Supplier.id, Supplier.name).filter(
+            Supplier.team_id == team_id, Supplier.id.in_(wanted)):
+        if not name:
+            continue
+        try:
+            resolved = resolve_raw_name(db, name, create=False)
+        except Exception:  # noqa: BLE001 — a link is a nicety, never a failure
+            logger.warning("producer lookup failed for supplier %s", sid, exc_info=True)
+            continue
+        if len(resolved) == 1 and not resolved[0].producer.is_bucket:
+            out[sid] = resolved[0].producer.id
+    return out
+
+
+# Which lever families lead to the negotiation brief, and which to the
+# Library's makers list. Everything else on a product line opens its home.
+NEGOTIATE_GEMSTONES = ("PC", "VC")
+SECOND_SOURCE_GEMSTONES = ("GS",)
+
+
+def action_target(slug: str, gemstone: str | None, cost_model_id, supplier_id,
+                  pid: str | None, producer_id) -> dict:
+    """The next screen for an action, from what it concerns and its lever.
+
+    No action-type column exists (no migration in this build), so the type is
+    read from the lever's family: a pricing or volume lever on a product line
+    opens that line's negotiation brief; a global-sourcing lever opens the
+    Library's makers for the product; anything else on a product line opens
+    the product home. An action that names only a supplier opens its Library
+    producer page when the name resolves to one, else the team's supplier."""
+    if cost_model_id:
+        if gemstone in NEGOTIATE_GEMSTONES:
+            return {"kind": "brief", "href": f"/negotiate/{cost_model_id}",
+                    "label": "Negotiation brief"}
+        if gemstone in SECOND_SOURCE_GEMSTONES and pid:
+            return {"kind": "makers", "href": f"/intelligence/products/{pid}?tab=makers",
+                    "label": "Alternative producers"}
+        return {"kind": "product", "href": f"/portfolio/{cost_model_id}",
+                "label": "Product page"}
+    if supplier_id:
+        if producer_id:
+            return {"kind": "maker", "href": f"/intelligence/suppliers/{producer_id}",
+                    "label": "Producer profile"}
+        return {"kind": "supplier", "href": f"/suppliers/{supplier_id}/purchases",
+                "label": "Supplier page"}
+    return {"kind": "plan", "href": f"/strategy/{slug}?tab=actions",
+            "label": "Strategy plan"}
+
+
 # ── Actions ──────────────────────────────────────────────────────────────────
 
 def action_rows(db: Session, team_id: uuid.UUID, slug: str,
@@ -1141,6 +1482,45 @@ def action_rows(db: Session, team_id: uuid.UUID, slug: str,
     by_custom = {r["custom_lever_id"]: r for r in levers if r["custom_lever_id"]}
     users = users_by_id(db, [a.assignee_user_id for a in actions])
     today = date.today()
+    # Journeys build: name the product line and supplier an action is about,
+    # and the screen its Open button leads to (action_target).
+    about = {}
+    targets = {}
+    cm_ids = [a.cost_model_id for a in actions if a.cost_model_id]
+    sup_ids = [a.supplier_id for a in actions if a.supplier_id]
+    cms = {c.id: c for c in db.query(CostModel).filter(
+        CostModel.id.in_(cm_ids)).all()} if cm_ids else {}
+    prod_ids = [c.product_id for c in cms.values() if c.product_id]
+    prods = {p.id: p for p in db.query(Product).filter(
+        Product.id.in_(prod_ids)).all()} if prod_ids else {}
+    sup_ids = sup_ids + [c.supplier_id for c in cms.values() if c.supplier_id]
+    sups = {s.id: s for s in db.query(Supplier).filter(
+        Supplier.id.in_(sup_ids)).all()} if sup_ids else {}
+    # The product's catalogue code (its Library page), as TeamProduct.pid.
+    tmpl = _platform_templates(db, {p.formula_template_id for p in prods.values()
+                                    if p.formula_template_id})
+    # Producer pages only for actions that name a supplier and no line.
+    producers = _producer_ids(db, team_id, [a.supplier_id for a in actions
+                                            if a.supplier_id and not a.cost_model_id])
+    for a in actions:
+        cm = cms.get(a.cost_model_id)
+        sup = sups.get(a.supplier_id) or (sups.get(cm.supplier_id) if cm is not None else None)
+        prod = prods.get(cm.product_id) if cm is not None else None
+        t = (tmpl.get(prod.formula_template_id)
+             if prod is not None and prod.formula_template_id else None)
+        pid = t.code if t is not None else None
+        if cm is not None or sup is not None:
+            about[a.id] = {"cost_model_id": cm.id if cm is not None else None,
+                           "supplier_id": sup.id if sup is not None else None,
+                           "product": prod.name if prod is not None else None,
+                           "supplier": sup.name if sup is not None else None,
+                           "site": cm.destination_country if cm is not None else None,
+                           "pid": pid}
+        lever = by_lever.get(a.lever_id) if a.lever_id else by_custom.get(a.custom_lever_id)
+        targets[a.id] = action_target(
+            a.playbook_slug, lever["gemstone"] if lever else None,
+            cm.id if cm is not None else None, a.supplier_id, pid,
+            producers.get(a.supplier_id))
     out = []
     for a in actions:
         lever = by_lever.get(a.lever_id) if a.lever_id else by_custom.get(a.custom_lever_id)
@@ -1155,6 +1535,9 @@ def action_rows(db: Session, team_id: uuid.UUID, slug: str,
             "assignee": user_ref(users.get(a.assignee_user_id)),
             "start_date": a.start_date, "due_date": a.due_date, "status": a.status,
             "pct_complete": a.pct_complete, "overdue": action_is_overdue(a, today),
+            "cost_model_id": a.cost_model_id, "supplier_id": a.supplier_id,
+            "about": about.get(a.id),
+            "open": targets.get(a.id),
             "created_at": a.created_at, "updated_at": a.updated_at,
         })
     # Lever order (the Opportunities tab's numbering), then due date; actions

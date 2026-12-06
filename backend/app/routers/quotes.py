@@ -1,7 +1,19 @@
+"""Supplier quotes (Scrum 31b), and the one reader behind /supplier-documents.
+
+    POST /api/quotes/read          read a supplier PDF once -> what it says + a sealed reading
+    POST /api/quotes/from-reading  a sealed reading -> a quote draft to review
+    POST /api/quotes/extract       read a PDF straight into a quote draft (older path, kept)
+    ...                            runs, line confirm/reject, records
+
+/read serves both branches of "Read a supplier document" (consolidation C4):
+the price-list branch continues with POST /api/price-lists/from-reading. The
+file is read once; the branch the buyer picks opens the sealed reading.
+"""
 import uuid
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -18,9 +30,45 @@ from app.schemas.quote import (
 )
 from app.services.audit import log_event
 from app.services.permissions import require_permission
-from app.services.quote_extraction import extract_quote
+from app.services.quote_extraction import ReadingError, extract_quote, open_reading, seal_reading
 
 router = APIRouter()
+
+
+class DocumentReadingOut(BaseModel):
+    """What one read of a supplier PDF found, before anything is stored.
+
+    `lines` has the same shape as a draft line's `fields`. `reading` is the
+    sealed copy the chosen branch sends back, so the file is never read twice.
+    """
+    filename: str
+    lines: list[dict]
+    text_found: bool
+    reading: str
+
+
+class FromReading(BaseModel):
+    reading: str = Field(..., min_length=1)
+
+
+def create_quote_run(
+    db: Session, team_id: uuid.UUID, user: User, filename: str, result: dict,
+) -> QuoteExtractionRun:
+    """A quote draft from one reading. Shared by /extract and /from-reading so
+    the two paths cannot drift apart."""
+    run = QuoteExtractionRun(
+        team_id=team_id, uploaded_by=user.id, filename=filename,
+        extracted_text=result["extracted_text"],
+    )
+    db.add(run)
+    db.flush()
+    for i, fields in enumerate(result["lines"]):
+        db.add(QuoteExtractionLine(run_id=run.id, line_index=i, fields=fields))
+    db.flush()
+
+    log_event(db, team_id, user.id, "quote_extracted", "quote_extraction_run", str(run.id),
+              new_value={"filename": filename, "line_count": len(result["lines"])})
+    return run
 
 
 def _get_line_or_404(db: Session, line_id: uuid.UUID) -> QuoteExtractionLine:
@@ -50,18 +98,58 @@ async def extract(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    run = QuoteExtractionRun(
-        team_id=team_id, uploaded_by=current_user.id, filename=filename,
-        extracted_text=result["extracted_text"],
-    )
-    db.add(run)
-    db.flush()
-    for i, fields in enumerate(result["lines"]):
-        db.add(QuoteExtractionLine(run_id=run.id, line_index=i, fields=fields))
-    db.flush()
+    run = create_quote_run(db, team_id, current_user, filename, result)
+    out = QuoteExtractionRunOut.model_validate(run)
+    db.commit()
+    return out
 
-    log_event(db, team_id, current_user.id, "quote_extracted", "quote_extraction_run", str(run.id),
-              new_value={"filename": filename, "line_count": len(result["lines"])})
+
+@router.post("/read", response_model=DocumentReadingOut)
+async def read_document(
+    team_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read a supplier PDF once and say what it holds. Stores nothing.
+
+    The buyer then answers "prices we paid, or a quote to check?", and the
+    answer's branch (/api/price-lists/from-reading or /api/quotes/from-reading)
+    builds its draft from the sealed reading returned here.
+    """
+    require_permission(db, current_user, team_id, "prices.import")
+
+    content = await file.read()
+    filename = file.filename or "document.pdf"
+    try:
+        result = extract_quote(content, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    return DocumentReadingOut(
+        filename=filename,
+        lines=result["lines"],
+        text_found=bool((result["extracted_text"] or "").strip()),
+        reading=seal_reading(result, filename, team_id, current_user.id),
+    )
+
+
+@router.post("/from-reading", response_model=QuoteExtractionRunOut, status_code=201)
+def from_reading(
+    team_id: uuid.UUID,
+    payload: FromReading,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The quote branch of /supplier-documents: a sealed reading becomes a
+    quote draft, exactly as if the file had gone to /extract."""
+    require_permission(db, current_user, team_id, "prices.import")
+    try:
+        reading = open_reading(payload.reading, team_id, current_user.id)
+    except ReadingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    run = create_quote_run(db, team_id, current_user, reading["filename"], reading)
     out = QuoteExtractionRunOut.model_validate(run)
     db.commit()
     return out

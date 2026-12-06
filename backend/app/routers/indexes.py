@@ -1253,6 +1253,28 @@ def get_filter_options(
 # --- Portfolio impact endpoint ---
 
 
+@router.get("/{commodity_id}/page")
+def get_index_page(
+    commodity_id: int,
+    team_id: uuid.UUID | None = Query(None),
+    region: str | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """One index, its own page (consolidation C5): what it measures, the chart
+    with Laurent's forecast, current or late, the latest move, the outlook,
+    where the numbers come from, and — with a team the viewer may cost for —
+    which of its products use it and whether they get an alert. Any signed-in
+    user (indexes are platform data); the team block checks its own rights.
+    See services/index_page."""
+    from app.services.index_page import build
+
+    out = build(db, current_user, commodity_id, team_id, region)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Index not found")
+    return out
+
+
 @router.get("/{commodity_id}/impact", response_model=IndexImpactResponse)
 def get_index_impact(
     commodity_id: int,
@@ -1419,14 +1441,22 @@ def project_index(
     return run
 
 
-@router.get("/{commodity_id}/projections/latest", response_model=IndexProjectionOut | None)
+class IndexOutlookOut(IndexProjectionOut):
+    """A projection run, or Laurent's own forecast for a series whose record
+    carries forecast months (method `source_forecast`, C11). His forecast is
+    read from the monthly store, not stored as a run, so it has no id."""
+    id: int | None = None
+
+
+@router.get("/{commodity_id}/projections/latest", response_model=IndexOutlookOut | None)
 def latest_projection_endpoint(
     commodity_id: int,
     region: str = Query(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Latest projection vintage for a series, or null if it has never been
+    """The outlook for a series: Laurent's forecast when his record has one,
+    else the latest projection vintage, or null if it has never been
     projected — any authenticated user (platform metadata, view-only), same
     gating tier as the commodity list itself."""
     return latest_projection(db, commodity_id, region)

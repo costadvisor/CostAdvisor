@@ -1,0 +1,92 @@
+/* Category dashboard (profile manage_products, profiles round Dec 2026): the
+ * sections added to the Price review home. Theme tokens only; homes.css keeps
+ * the shared layout (hm-*), this file the new parts (cd-*). */
+
+/* Page flow: full-width blocks with one rhythm, so a panel added between
+ * two sections (the market events panel after the index moves) fits. */
+.cd-flow { display: flex; flex-direction: column; gap: 22px; }
+.cd-flow > .hm-charts,
+.cd-flow > .hm-kpis { margin: 0; }
+.cd-flow .hm-section + .hm-section { margin-top: 0; }
+.cd-flow > .hm-foot { margin-top: 0; }
+.cd-muted { color: var(--muted); }
+
+/* 1. Since the last visit: one slim row. */
+.cd-since {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 14px; margin: 0;
+}
+.cd-since-off { font-size: 12px; color: var(--muted); }
+.cd-since-from {
+  font-size: 10px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+  color: var(--text-secondary); white-space: nowrap;
+}
+.cd-since-items { display: flex; flex-wrap: wrap; gap: 4px 6px; list-style: none; margin: 0; padding: 0; }
+.cd-since-item + .cd-since-item { border-left: 1px solid var(--border); padding-left: 6px; }
+.cd-since-link {
+  display: inline-flex; align-items: baseline; gap: 7px; padding: 3px 8px; border-radius: 6px;
+  color: var(--text); text-decoration: none; font-size: 12.5px;
+}
+.cd-since-link:hover { background: var(--surface2); }
+.cd-since-link:hover .cd-since-label { color: var(--accent); text-decoration: underline; }
+.cd-since-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cd-since-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 700; color: var(--text); }
+.cd-since-num.bad { color: var(--accent2); }
+.cd-since-num.warn { color: var(--accent3); }
+.cd-since-label { color: var(--text-secondary); }
+.cd-since-sub { margin-left: 5px; font-size: 11px; color: var(--muted); }
+
+/* Figures row inside a panel (index moves). */
+.cd-figs { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 14px; }
+.cd-figs dt { font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.cd-figs dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 700; color: var(--text); }
+.cd-figs dd.hm-tone-bad, .hm-table .hm-sub.hm-tone-bad { color: var(--accent2); }
+.cd-figs dd.hm-tone-warn { color: var(--accent3); }
+.cd-figs dd.hm-tone-good, .hm-table .hm-sub.hm-tone-good { color: var(--accent); }
+
+/* 4. Index moves under our products: chart beside the lines it drives. */
+.cd-moves-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.cd-moves-chart { min-width: 0; padding-top: 4px; }
+.cd-moves-table td { vertical-align: top; padding-top: 7px; padding-bottom: 7px; }
+.cd-line-cell { min-width: 220px; }
+.cd-lines-sup { color: var(--muted); font-size: 11.5px; }
+
+/* 6. Outlook: small multiples, one card per index. */
+.cd-ol-legend { margin: 0 0 10px; }
+.cd-ol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 12px; }
+.cd-ol-card {
+  margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 10px; background: var(--surface);
+}
+.cd-ol-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cd-ol-head .hm-link-btn { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-ol-figs { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.cd-ol-now, .cd-ol-next { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 700; color: var(--text); }
+.cd-ol-next { text-align: right; }
+.cd-ol-next.hm-tone-bad { color: var(--accent2); }
+.cd-ol-next.hm-tone-good { color: var(--accent); }
+.cd-ol-now small, .cd-ol-next small { display: block; font-family: var(--font-body); font-size: 10.5px; font-weight: 500; color: var(--muted); }
+.cd-ol-next.cd-muted { font-family: var(--font-body); font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.cd-ol-short { font-size: 11.5px; margin: 8px 0; }
+.cd-ol-status { font-size: 10.5px; color: var(--text-secondary); line-height: 1.4; }
+.cd-ol-src { font-weight: 600; }
+.cd-ol-bw { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-top: 6px; border-top: 1px solid var(--row-divider, var(--border)); font-size: 10.5px; }
+.cd-ol-bw.cd-muted { color: var(--muted); }
+.cd-ol-bw-label { font-size: 9.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.cd-ol-bw-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.cd-ol-chip { font-size: 10.5px; }
+
+/* 7. Followed products: the two Market overview figures in the head. */
+.cd-followed-figs { display: flex; flex-wrap: wrap; gap: 4px 0; font-size: 11.5px; color: var(--text-secondary); margin: -2px 0 8px; }
+.cd-followed-figs > span + span::before { content: '·'; margin: 0 8px; color: var(--border-light); }
+.cd-followed-figs b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+
+@media (max-width: 1100px) {
+  .cd-moves-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .cd-since { align-items: flex-start; flex-direction: column; }
+  .cd-since-item + .cd-since-item { border-left: 0; padding-left: 0; }
+  .cd-line-cell { min-width: 180px; }
+}

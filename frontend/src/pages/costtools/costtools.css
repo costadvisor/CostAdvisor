@@ -1,0 +1,46 @@
+/* One product's cost tools: the shared header (ProductToolsHeader) and the
+ * layout the tool pages share. Theme tokens only. */
+
+.pt-header { margin-bottom: 18px; }
+.pt-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+.pt-crumb a { color: var(--text-secondary); text-decoration: none; }
+.pt-crumb a:hover, .pt-crumb a:focus-visible { color: var(--accent); text-decoration: underline; }
+.pt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.pt-head-main { min-width: 0; flex: 1 1 280px; }
+.pt-title { margin-bottom: 4px; }
+.pt-sub { margin-bottom: 0; }
+.pt-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pt-tabs {
+  display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--border);
+  overflow-x: auto; scrollbar-width: none;
+}
+.pt-tabs::-webkit-scrollbar { display: none; }
+.pt-tab {
+  flex: none; padding: 9px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent;
+  color: var(--muted); font: 600 11px var(--font-body); letter-spacing: .6px; text-transform: uppercase;
+  text-decoration: none; white-space: nowrap;
+}
+.pt-tab:hover, .pt-tab:focus-visible { color: var(--text); }
+.pt-tab.is-on { color: var(--text); border-bottom-color: var(--accent); }
+
+/* Shared bits of the tool pages */
+.pt-banner {
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;
+  font-size: 12.5px; color: var(--text-secondary); background: var(--surface);
+}
+.pt-banner.is-warn { border-color: var(--accent3); color: var(--accent3); background: var(--warn-bg); }
+.pt-banner.is-info { border-color: var(--accent4); }
+.pt-banner .ca-btn-link { font-size: inherit; }
+.pt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.pt-filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
+.pt-filters > div { min-width: 150px; }
+.pt-note { font-size: 11px; color: var(--muted); margin-top: 6px; }
+.pt-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--text-secondary); }
+.pt-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.pt-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.pt-card-head .ca-card-title { margin: 0; }
+
+@media (max-width: 600px) {
+  .pt-tab { padding: 8px 9px; }
+  .pt-kpis { grid-template-columns: 1fr 1fr; }
+}

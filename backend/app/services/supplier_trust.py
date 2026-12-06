@@ -43,19 +43,24 @@ from statistics import mean, pstdev
 from sqlalchemy.orm import Session
 
 from app.models.cost_model import CostModel
+from app.models.dimension import normalize_value
 from app.models.price_data import ActualPrice
+from app.models.producer import Producer
 from app.models.supplier import Supplier
 from app.models.supplier_trust import SupplierTrustScore
 from app.services.costing_engine import should_cost_for_period
 from app.services.effective_lines import effective_lines
 from app.services.index_projection import _fit_ols
-from app.services.producers import resolve_raw_name
+from app.services.producers import resolve_raw_name, split_raw_name
 
 MIN_QUARTERS = 4  # matches Scrum 22's buy-window insufficient-data threshold
 
 
 def team_producer_map(db: Session, team_id: uuid.UUID) -> dict[int, uuid.UUID]:
     """`supplier_id -> producer_id` for one team, for the rows that resolve.
+
+    A stored link (`suppliers.producer_id`) wins. Only suppliers with no link
+    are resolved by name, as below.
 
     **`create=False` is not an optimisation.** Resolution with `create=True`
     mints producers and writes alias rows, so scoring would mutate the shared
@@ -69,19 +74,42 @@ def team_producer_map(db: Session, team_id: uuid.UUID) -> dict[int, uuid.UUID]:
     supplier row that says "BASF / Clariant" cannot have its quoting behaviour
     attributed to either, and picking the first would be a guess presented as a
     fact.
+
+    A name no alias covers still matches a producer whose own canonical name
+    it spells exactly (case and spaces aside): a supplier the team typed as
+    "Methanex" is the producer "Methanex", even when the alias table only
+    holds "Methanex Corporation". Read-only, one query, single-company names
+    only, never a bucket.
     """
     out: dict[int, uuid.UUID] = {}
-    for supplier_id, name in (
-        db.query(Supplier.id, Supplier.name)
+    unresolved: dict[str, list[int]] = defaultdict(list)
+    for supplier_id, name, linked in (
+        db.query(Supplier.id, Supplier.name, Supplier.producer_id)
         .filter(Supplier.team_id == team_id)
         .all()
     ):
+        # The link a person confirmed (or the backfill wrote) is the truth.
+        # Name resolution below is the fallback for suppliers not linked yet.
+        if linked is not None:
+            out[supplier_id] = linked
+            continue
         if not name:
             continue
         resolved = resolve_raw_name(db, name, create=False)
         # A bucket names a group of unnamed makers, not one company.
         if len(resolved) == 1 and not resolved[0].producer.is_bucket:
             out[supplier_id] = resolved[0].producer.id
+        elif not resolved and len(split_raw_name(name)) == 1:
+            unresolved[normalize_value(name)].append(supplier_id)
+    if unresolved:
+        for producer_id, normalized in (
+            db.query(Producer.id, Producer.normalized_name)
+            .filter(Producer.normalized_name.in_(list(unresolved)),
+                    Producer.is_bucket.is_(False))
+            .all()
+        ):
+            for supplier_id in unresolved.get(normalized, ()):
+                out[supplier_id] = producer_id
     return out
 
 

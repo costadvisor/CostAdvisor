@@ -21,10 +21,10 @@ export default function NotFound() {
       </p>
       <button
         className="ca-btn ca-btn-primary"
-        onClick={() => navigate('/dashboard')}
+        onClick={() => navigate('/home')}
         style={{ marginTop: 8 }}
       >
-        Go to Dashboard
+        Go to your home
       </button>
     </div>
   );

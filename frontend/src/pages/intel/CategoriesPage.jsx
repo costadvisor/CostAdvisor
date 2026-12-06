@@ -4,16 +4,22 @@ import {
   PageHeader, FilterSidebar, FilterGroup, SidebarItem, SidebarDivider,
   EmptyState, ErrorState, LoadingCards, StatusBadge, useApi, fmt,
 } from '../../components/intel';
+import { useAuth } from '../../AuthContext';
 import IndustryCard from './categories/IndustryCard';
-import { STATUSES, STATUS_DEF } from './categories/status';
+import { STATUSES, STATUS_DEF, statusBadge } from './categories/status';
+import StatusMix from './categories/StatusMix';
 import '../../styles/intel-categories.css';
+import './categories/industries.css';
 
-/* Intelligence › Categories — the demand axis.
- * 50 industries, each with its reference buyer; everything filters client-side. */
+/* Intelligence › Industries ("who buys what") — the demand axis.
+ * 50 industries, each with its reference buyer; everything filters client-side.
+ * Catalogue-coverage filters and the industry list's revision history are
+ * staff tools (is_super_admin); a buyer reads the industries and how much of
+ * each the catalogue covers. */
 
 const SORTS = [
   { id: 'name', label: 'Name (A–Z)' },
-  { id: 'servable', label: 'Most servable categories' },
+  { id: 'servable', label: 'Most fully covered categories' },
   { id: 'products', label: 'Most products' },
 ];
 
@@ -29,15 +35,15 @@ const SCOPE_OPTIONS = [
  * cards emphasise while it is on. */
 const COVERAGE = [
   {
-    value: 'servable', label: 'Has servable categories', highlight: 'servable',
+    value: 'servable', label: 'Has fully covered categories', highlight: 'servable',
     test: (s) => (s.servable || 0) > 0,
   },
   {
-    value: 'no-servable', label: 'No servable category yet', highlight: 'servable',
+    value: 'no-servable', label: 'No fully covered category yet', highlight: 'servable',
     test: (s) => !(s.servable || 0),
   },
   {
-    value: 'mostly-build', label: 'Mostly to build', highlight: 'build',
+    value: 'mostly-build', label: 'Mostly not covered yet', highlight: 'build',
     test: (s, total) => (s.build || 0) * 2 > total,
   },
 ];
@@ -67,11 +73,14 @@ function sortItems(items, sort) {
 export default function CategoriesPage() {
   const { data, error, loading, reload } = useApi('/api/intel/industries');
   const [params, setParams] = useSearchParams();
+  const { user } = useAuth();
+  const staff = !!user?.is_super_admin;
 
   const q = params.get('q') || '';
-  const coverage = coverageOf(params.get('coverage'));
+  // The staff-only filters are ignored in a buyer's URL.
+  const coverage = staff ? coverageOf(params.get('coverage')) : null;
   // Repeated keys, as on the other catalogue pages; an older comma link still reads.
-  const scopeParam = params.getAll('scope').join(',');
+  const scopeParam = staff ? params.getAll('scope').join(',') : '';
   const scopes = useMemo(
     () => [...new Set(scopeParam.split(','))].filter((s) => SCOPE_OPTIONS.some((o) => o.value === s)),
     [scopeParam],
@@ -142,32 +151,33 @@ export default function CategoriesPage() {
       >
         <SidebarItem label="All industries" count={data ? items.length : null}
           active={activeCount === 0} onClick={clearAll} />
-        <SidebarDivider />
-        <FilterGroup
-          title="Coverage"
-          options={coverageOptions}
-          selected={coverage ? [coverage.value] : []}
-          onChange={(next) => setParam('coverage', next[0] || null)}
-          multi={false}
-          hideZero
-        />
-        <FilterGroup
-          title="Industry list"
-          options={scopeOptions}
-          selected={scopes}
-          onChange={(next) => setParam('scope', next)}
-        />
+        {staff && (
+          <>
+            <SidebarDivider />
+            <FilterGroup
+              title="Coverage"
+              options={coverageOptions}
+              selected={coverage ? [coverage.value] : []}
+              onChange={(next) => setParam('coverage', next[0] || null)}
+              multi={false}
+              hideZero
+            />
+            <FilterGroup
+              title="Industry list"
+              options={scopeOptions}
+              selected={scopes}
+              onChange={(next) => setParam('scope', next)}
+            />
+          </>
+        )}
       </FilterSidebar>
 
       <main className="ix-catalogue-main">
         <PageHeader
-          title="Categories"
+          title="Industries"
           meta={data ? [
             fmt.plural(data.total ?? items.length, 'industry', 'industries'),
             fmt.plural(categoryTotal, 'category', 'categories'),
-            `${fmt.num(totals.servable)} servable`,
-            `${fmt.num(totals.partial)} partial`,
-            `${fmt.num(totals.build)} build`,
           ] : []}
           actions={(
             <label className="ixc-sort">
@@ -181,14 +191,20 @@ export default function CategoriesPage() {
           <p className="ixc-intro">
             Each industry is described by one reference buyer: the plant or procurement team that buys for it.
             A category is one function bought in one industry, such as coagulation in Municipal Water.
-            Each category is servable, partial or build, depending on how much of it the catalogue covers.
           </p>
+          {/* The catalogue's coverage over every category, as the cards draw it per industry. */}
+          {data && (
+            <div className="ixc-total-mix" aria-label="Category coverage, all industries">
+              <span className="ix-section-label">Category coverage, all industries</span>
+              <StatusMix counts={totals} size="lg" />
+            </div>
+          )}
         </PageHeader>
 
         <ul className="ixc-legend" aria-label="Category status">
           {STATUSES.map((k) => (
             <li key={k}>
-              <StatusBadge status={k} />
+              <StatusBadge {...statusBadge(k)} title={undefined} />
               <span>{STATUS_DEF[k]}</span>
             </li>
           ))}
@@ -211,7 +227,7 @@ export default function CategoriesPage() {
             </div>
             {visible.length > 0 ? (
               <div className="ix-grid ix-grid-lg">
-                {visible.map((it) => <IndustryCard key={it.slug} industry={it} highlight={coverage?.highlight} />)}
+                {visible.map((it) => <IndustryCard key={it.slug} industry={it} highlight={coverage?.highlight} staff={staff} />)}
               </div>
             ) : (
               <EmptyState

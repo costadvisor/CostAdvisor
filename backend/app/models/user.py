@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import String, Boolean, DateTime
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -23,8 +23,15 @@ class User(Base):
     )
     is_super_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     theme: Mapped[str] = mapped_column(
-        String(16), default="default", server_default="default", nullable=False
+        String(16), default="light", server_default="light", nullable=False
     )
+    # Journeys (local build, Nov 2026): the customer journey this person chose at
+    # first sign-in, which sets their home, default menu and onboarding. NULL =
+    # not chosen yet (the app shows the journey picker). See constants/journeys.py.
+    journey: Mapped[str | None] = mapped_column(String(32))
+    # Their own layout on top of the journey's default: menu order, hidden
+    # items, onboarding progress. Shape checked in routers/auth.py.
+    workspace_prefs: Mapped[dict | None] = mapped_column(JSONB)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -5,6 +5,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from jose import jwt
 from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -392,6 +393,81 @@ def set_my_theme(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+@router.put("/me/journey", response_model=UserOut)
+def set_my_journey(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Choose (or switch) the customer journey that sets this person's home,
+    default menu and onboarding. `null` clears it, which brings back the picker."""
+    from app.constants.journeys import JOURNEY_KEYS, normalize_journey
+    journey = payload.get("journey")
+    if journey is not None and journey not in JOURNEY_KEYS:
+        raise HTTPException(status_code=400, detail="invalid journey")
+    # A November journey key is stored as the profile that took over its job.
+    current_user.journey = normalize_journey(journey)
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.put("/me/prefs", response_model=UserOut)
+def set_my_prefs(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Save this person's layout on top of their journey's default: menu order
+    (`menu`), hidden items (`hidden`) and onboarding progress (`onboarding`).
+    Replaces the stored object; unknown top-level keys are refused."""
+    import json
+    from app.constants.journeys import MAX_PREFS_BYTES
+    prefs = payload.get("prefs")
+    if prefs is not None:
+        if not isinstance(prefs, dict):
+            raise HTTPException(status_code=400, detail="prefs must be an object")
+        unknown = set(prefs) - {"menu", "hidden", "onboarding", "home"}
+        if unknown:
+            raise HTTPException(status_code=400, detail=f"unknown prefs keys: {sorted(unknown)}")
+        if len(json.dumps(prefs)) > MAX_PREFS_BYTES:
+            raise HTTPException(status_code=400, detail="prefs too large")
+    current_user.workspace_prefs = prefs
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.get("/dev-login")
+def dev_login(email: str, next: str = "/home", db: Session = Depends(get_db)):
+    """LOCAL REVIEW ONLY (journeys build): sign in as one of the fictional demo
+    personas without Google, so the owner can click through each journey.
+
+    Refuses unless all three hold: the LOCAL_DEV_LOGIN environment variable is
+    "1", the app runs in the development environment, and the address is on the
+    reserved .example domain (RFC 2606), which no real person can own. Never set
+    LOCAL_DEV_LOGIN on staging or production."""
+    import os
+    if os.environ.get("LOCAL_DEV_LOGIN") != "1" or settings.environment != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    if not email.lower().endswith(".example"):
+        raise HTTPException(status_code=403, detail="Only fictional .example personas")
+    if not next.startswith("/") or next.startswith("//"):
+        next = "/home"
+    bypass_rls_var.set(True)
+    user = db.query(User).filter(func.lower(User.email) == email.lower()).first()
+    bypass_rls_var.set(False)
+    if user is None:
+        raise HTTPException(status_code=404, detail="No such persona")
+    token_str = create_jwt(user.id, expiry_hours=12)
+    response = RedirectResponse(url=next, status_code=302)
+    response.set_cookie(key="ca_token", value=token_str, httponly=True, secure=False,
+                        samesite="lax", max_age=12 * 3600)
+    return response
 
 
 @router.post("/refresh")

@@ -1,0 +1,136 @@
+/* /suppliers/:supplierId, the one supplier page (consolidation C2).
+ * Theme tokens only; the shared list styles (j-lists.css) carry the band,
+ * the next step, the tables and the pills. */
+
+.sp-back { font-size: 11px; color: var(--text-secondary); text-decoration: none; display: inline-block; margin-bottom: 10px; }
+.sp-back:hover { color: var(--accent); }
+.sp-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sp-country { font-size: 12px; color: var(--muted); }
+.sp-libline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+
+.sp-section { margin-top: 22px; scroll-margin-top: 80px; }
+.sp-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 2px 10px; }
+.sp-section-title { font-size: 15px; font-weight: 700; color: var(--text); margin: 0; }
+.sp-section-sub { font-size: 11.5px; color: var(--text-secondary); margin: 2px 0 0; max-width: 720px; line-height: 1.55; }
+.sp-section-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.sp-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.sp-card-pad { padding: 16px 18px; }
+.sp-empty { padding: 18px; font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+.sp-empty b { color: var(--text); }
+
+.sp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 860px) { .sp-two { grid-template-columns: 1fr; } }
+
+/* Spend by line (the chart above the lines table) */
+.sp-chart-title { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.sp-chart-key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 10.5px; color: var(--text-secondary); }
+.sp-chart-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.sp-alt { display: inline-block; margin-top: 3px; font-size: 10.5px; color: var(--accent4); text-decoration: none; }
+.sp-alt:hover, .sp-alt:focus-visible { text-decoration: underline; }
+
+/* What we buy */
+.sp-prod { font-weight: 600; color: var(--text); text-decoration: none; }
+.sp-prod:hover { color: var(--accent); text-decoration: underline; }
+.sp-dest { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+/* Prices by quarter */
+.sp-qtable th.sp-qcol { min-width: 120px; }
+.sp-qhead-name { display: block; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; font-size: 11px; }
+.sp-qhead-sub { display: block; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; font-size: 10px; }
+.sp-qlabel { font-weight: 600; color: var(--text); white-space: nowrap; }
+.sp-qcell { white-space: nowrap; }
+.sp-qvol { display: block; font-size: 10px; color: var(--muted); }
+.sp-qedit > td { background: var(--surface2); border-left: 3px solid var(--accent); padding: 4px 14px 10px; }
+.sp-qfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 16px;
+  border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.sp-qadd { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Contracts */
+.sp-list { list-style: none; margin: 0; padding: 0; }
+.sp-list > li { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sp-list > li:first-child { border-top: none; }
+.sp-li-main { font-weight: 600; color: var(--text); text-decoration: none; }
+.sp-li-main:hover { color: var(--accent); }
+.sp-li-sub { font-size: 11px; color: var(--text-secondary); margin-top: 3px; }
+.sp-li-right { text-align: right; font-size: 11.5px; color: var(--text-secondary); }
+.sp-soon { color: var(--accent3); font-weight: 600; }
+.sp-late { color: var(--accent2); font-weight: 600; }
+
+/* Grade */
+.sp-grade-top { display: flex; align-items: center; gap: 14px; }
+.sp-grade-big { width: 52px; height: 52px; font-size: 26px; border-radius: 12px; }
+.sp-grade-text { font-size: 12px; color: var(--text-secondary); line-height: 1.55; }
+.sp-grade-text b { color: var(--text); }
+.sp-grade-rows { margin-top: 12px; border-top: 1px solid var(--border); }
+.sp-grade-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-secondary); }
+.sp-grade-row:last-child { border-bottom: none; }
+
+/* In the Library */
+.sp-link-state { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sp-link-name { font-weight: 700; color: var(--text); }
+.sp-link-why { font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; line-height: 1.55; }
+.sp-link-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.sp-conf { display: inline-block; font-size: 10px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: 1px; }
+.sp-conf-high { color: var(--accent); background: var(--success-bg); }
+.sp-conf-medium { color: var(--accent4); background: var(--info-bg); }
+.sp-conf-low { color: var(--accent3); background: var(--warn-bg); }
+.sp-picker { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.sp-picker-search { max-width: 360px; width: 100%; }
+.sp-picker-note { font-size: 11px; color: var(--text-secondary); margin: 8px 0 0; }
+.sp-cands { list-style: none; margin: 10px 0 0; padding: 0; }
+.sp-cands > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 0; border-top: 1px solid var(--border); }
+.sp-cand-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+.sp-lib { margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 960px) { .sp-lib { grid-template-columns: 1fr; } }
+.sp-lib-block h3 { font-size: 10px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+.sp-lib-list { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.sp-lib-list li { padding: 4px 0; color: var(--text-secondary); line-height: 1.45; }
+.sp-lib-list a { color: var(--text); text-decoration: none; }
+.sp-lib-list a:hover { color: var(--accent); text-decoration: underline; }
+.sp-lib-muted { font-size: 10.5px; color: var(--muted); }
+.sp-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.sp-chip { font-size: 10.5px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; color: var(--text-secondary); background: var(--surface2); }
+
+.sp-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 22px;
+  padding-top: 14px; border-top: 1px solid var(--border); }
+.sp-tools-group { display: flex; gap: 8px; flex-wrap: wrap; }
+.sp-danger { color: var(--accent2); }
+
+/* A table's sideways scroll stays inside its card at phone width: the box
+ * scrolls, and being positioned it also holds the screen-reader-only caption
+ * and header text (placed absolutely), which otherwise widened the page. */
+.sp-scroll { position: relative; overflow-x: auto; max-width: 100%; }
+
+/* My suppliers' line table: headings wrap rather than run into the next one
+ * ("A year at today's gap" into "Status"). */
+.jl-table.sp-lines-table th { white-space: normal; line-height: 1.35; vertical-align: bottom; }
+
+/* My suppliers: a supplier's name opens its page */
+.sp-namelink { color: inherit; text-decoration: none; }
+.sp-namelink:hover { color: var(--accent); text-decoration: underline; }
+
+/* "You buy from them" on the Library producer page */
+.sp-youbuy { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.sp-youbuy-links { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 600px) {
+  .sp-list > li { flex-direction: column; }
+  .sp-li-right { text-align: left; }
+}
+
+/* Suppliers list (pages/Suppliers.jsx): the benchmarking table, then each
+ * supplier's lines. */
+.sl-bench { margin: 4px 0 18px; }
+.sl-bench-head, .sl-detail-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin: 0 2px 10px; }
+.sl-detail-head { margin-top: 22px; }
+.sl-bench-title { font-size: 15px; font-weight: 700; color: var(--text); margin: 0; }
+.sl-bench-cap { font-size: 11px; color: var(--muted); }
+.sl-bench-table td, .sl-bench-table th { white-space: nowrap; }
+.sl-gap { display: inline-flex; align-items: center; gap: 8px; }
+.sl-gap .jl-num { min-width: 48px; font-weight: 600; }
+.sl-sup-top { padding: 14px 20px; }
+/* The card tables clip the first cell to one line: the link gets its own. */
+.jl-table-fixed td:first-child .sp-alt { display: block; overflow: hidden; text-overflow: ellipsis; }

@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef, Fragment, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
 import { useConfirm, useAlert } from '../components/ConfirmDialog';
 import Tooltip from '../components/Tooltip';
 import { invalidateRegions } from '../components/RegionSelect';
-import SupportAdminTab from '../components/SupportAdminTab';
 import { useEscapeKey } from '../components/Modal';
 
-const ADMIN_TABS = ['users', 'teams', 'audit', 'requests', 'regions', 'support', 'settings'];
+// Support used to be a tab here as well; it has one home now, the Support
+// console in the Staff area (an old ?tab=support link is sent there).
+const ADMIN_TABS = ['users', 'teams', 'audit', 'requests', 'regions', 'settings'];
 
 export default function Admin() {
   const { user, refreshUser } = useAuth();
@@ -184,6 +185,8 @@ export default function Admin() {
     setTargetTeamId(teamId);
   };
 
+  if (searchParams.get('tab') === 'support') return <Navigate to="/staff/support" replace />;
+
   if (!user?.is_super_admin && !impersonating) {
     return (
       <div className="ca-page ca-fade-in">
@@ -196,9 +199,9 @@ export default function Admin() {
   return (
     <div className="ca-page ca-fade-in">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <div className="ca-h1">Admin Console</div>
+        <div className="ca-h1">Users and teams</div>
       </div>
-      <p className="ca-subtitle">Manage users, teams, and platform activity.</p>
+      <p className="ca-subtitle">Users, teams, access and demo requests, plans and roles, regions, and the audit log.</p>
 
       <div style={{ display: 'flex', gap: 4, marginBottom: 16, flexWrap: 'wrap' }}>
         {[
@@ -214,7 +217,6 @@ export default function Admin() {
             })(),
           },
           { key: 'regions', label: regions.length ? `Regions (${regions.length})` : 'Regions' },
-          { key: 'support', label: 'Support' },
           { key: 'settings', label: 'Settings' },
         ].map(t => (
           <button
@@ -267,8 +269,6 @@ export default function Admin() {
         />
       ) : tab === 'regions' ? (
         <RegionsTab regions={regions} onRefresh={fetchRegions} />
-      ) : tab === 'support' ? (
-        <SupportAdminTab />
       ) : tab === 'settings' ? (
         <AdminSettingsTab users={users} />
       ) : (

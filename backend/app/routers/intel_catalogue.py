@@ -4,12 +4,15 @@
     GET /api/intel/products
     GET /api/intel/products/{pid}
     GET /api/intel/products/{pid}/market
+    GET /api/intel/products/{pid}/workspace?team_id=   (journeys build: the team's side)
 
 Read-only platform reference. Shapes: docs/api/intel_catalogue.md.
 
 **Permission.** Any authenticated user: the content is platform reference data
 with no team dimension, so there is no `team_id` and no team filter. Nothing
-here writes.
+here writes. The one exception is `/workspace`, the Workspace strip on a
+chemical's page (J3): it reads the caller's own team, section by section with
+the caller's own rights, and answers `team: null` to someone outside the team.
 
 **The grid gets every card.** `GET /products` with no `limit` returns every
 card that matches the filters (`total == len(items)`). The page sends no
@@ -20,6 +23,11 @@ several values by repeating the key: a card passes on any of them, and the
 different keys all apply (OR within a key, AND across keys). `/facets` takes
 the same filters, and each option's count leaves its own group's filter out,
 so it reads "what ticking this gives".
+
+**Search order.** With `q`, `/products` answers most relevant first (exact
+name, name starts with it, a name word starts with it, CAS, full name, then
+shorter names): the J3 home search and the /start type-ahead read it. The
+catalogue grid sends `sort=family` and keeps the family order.
 
 **Status filter.** `status` is a comma list of `live`, `supply_exception`,
 `supply_pending`, `not_audited`, or `all`. Absent means every listed card.
@@ -32,6 +40,8 @@ The page sends its default (`live,supply_exception`) to both `/facets` and
 filter. The detail and market pages reuse the same snapshot for recipes and
 series and read their editorial blocks and makers per request.
 """
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -41,7 +51,7 @@ from app.routers.auth import get_current_user
 from app.schemas.intel_catalogue import FacetsOut, MarketOut, ProductDetailOut, ProductListOut
 from app.services.intel_catalogue import (
     NotFound, facets, filter_items, get_catalogue, normalize_region, parse_statuses,
-    product_detail, product_market,
+    product_detail, product_market, rank_by_relevance,
 )
 
 router = APIRouter()
@@ -106,11 +116,21 @@ def list_products(
     limit: int | None = Query(None, ge=1, le=MAX_LIMIT,
                               description="Absent = every matching card (the grid sends none)"),
     offset: int = Query(0, ge=0),
+    sort: str | None = Query(None, description="With q: absent = most relevant first; "
+                                               "`family` = the catalogue order (the grid's groups)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """The listed cards: family name, then status (verified first), then name."""
-    items = filter_items(get_catalogue(db), statuses=_statuses(status), **filters)
+    """The listed cards: family name, then status (verified first), then name.
+    With a search (`q`) the most relevant come first (`rank_by_relevance`),
+    which every type-ahead reads; the catalogue grid sends `sort=family` to
+    keep its family groups."""
+    if sort not in (None, "", "relevance", "family"):
+        raise HTTPException(422, "Invalid sort. Allowed: ['relevance', 'family']")
+    cat = get_catalogue(db)
+    items = filter_items(cat, statuses=_statuses(status), **filters)
+    if filters.get("q") and sort != "family":
+        items = rank_by_relevance(cat, items, filters["q"])
     page = items[offset:] if limit is None else items[offset:offset + limit]
     return {"total": len(items), "limit": limit, "offset": offset, "items": page}
 
@@ -142,5 +162,25 @@ def get_product_market(
     try:
         return product_market(db, get_catalogue(db), pid, region=normalize_region(region),
                               variant=variant or None)
+    except NotFound as exc:
+        raise HTTPException(404, str(exc))
+
+
+@router.get("/products/{pid}/workspace")
+def get_product_workspace(
+    pid: str,
+    team_id: uuid.UUID = Query(..., description="The caller's active team"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The Workspace strip on a chemical's page (journeys build, J3): does the
+    team buy it (our products on its recipe, each supplier line with our last
+    price and the should-cost), which makers are our suppliers, the team's
+    suppliers for the Track-it dialog, and whether this person may track it.
+    Each part is read with the caller's own rights; outside the team it
+    answers `team: null`."""
+    from app.services.journey_home_market import product_workspace
+    try:
+        return product_workspace(db, current_user, team_id, pid)
     except NotFound as exc:
         raise HTTPException(404, str(exc))

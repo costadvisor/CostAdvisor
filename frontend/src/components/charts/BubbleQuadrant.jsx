@@ -191,7 +191,7 @@ export default function BubbleQuadrant({
     : Array.isArray(legend) ? legend : null;
 
   const q = { ...DEFAULT_QUADS, ...quadrantLabels };
-  const qText = { fontSize: 9, fontWeight: 700, letterSpacing: 0.8, fontFamily: "'JetBrains Mono', monospace" };
+  const qText = { fontSize: 9, fontWeight: 700, letterSpacing: 0.8, fontFamily: 'var(--font-mono)' };
   const ticks = [];
   for (let v = min; v <= max; v += 1) ticks.push(v);
 

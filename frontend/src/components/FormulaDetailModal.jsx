@@ -487,7 +487,7 @@ export default function FormulaDetailModal({ template, activeTeamId, canEdit, on
                 borderRadius: 8, padding: '12px 14px', marginBottom: 14,
               }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent3)', marginBottom: 4 }}>
-                  Placeholder recipe — pending expert review
+                  Placeholder formula, pending expert review
                 </div>
                 {trustReasons.length > 0 ? (
                   <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: correction ? 8 : 0 }}>
@@ -495,7 +495,7 @@ export default function FormulaDetailModal({ template, activeTeamId, canEdit, on
                       <div key={i} style={{ marginTop: i ? 4 : 0 }}>
                         {r.detail}
                         {r.subjects?.length > 0 && <> — <strong>{r.subjects.join(', ')}</strong></>}
-                        {r.weight_pct > 0 && ` (${r.weight_pct}% of this recipe's weight)`}
+                        {r.weight_pct > 0 && ` (${r.weight_pct}% of this formula's weight)`}
                       </div>
                     ))}
                     <div style={{ marginTop: 6 }}>Don't quote this number in a negotiation until it's signed off.</div>
@@ -609,11 +609,11 @@ export default function FormulaDetailModal({ template, activeTeamId, canEdit, on
             {/* Resolved recipe */}
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
               <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8, color: 'var(--muted)' }}>
-                Weighted recipe
+                Weighted lines
               </div>
               {linesRegion && linesRegion !== region && (
                 <span style={{ fontSize: 10, color: 'var(--accent3)', ...mono }}>
-                  resolved at {linesRegion} (no {region} recipe)
+                  resolved at {linesRegion} (no {region} lines)
                 </span>
               )}
             </div>
@@ -772,8 +772,8 @@ export default function FormulaDetailModal({ template, activeTeamId, canEdit, on
                       { key: 'supplier_currency', label: 'Supplier currency', width: 90, placeholder: 'USD' },
                       { key: 'supplier_unit', label: 'Supplier unit', width: 90, placeholder: '$/mt' },
                       { key: 'supplier_incoterm', label: 'Supplier incoterm', width: 90, placeholder: 'FOB' },
-                      { key: 'combo_unit', label: 'Combo unit', width: 90 },
-                      { key: 'combo_incoterm', label: 'Combo incoterm', width: 90 },
+                      { key: 'combo_unit', label: 'Formula unit', width: 90 },
+                      { key: 'combo_incoterm', label: 'Formula incoterm', width: 90 },
                     ].map(f => (
                       <div key={f.key} style={{ width: f.width }}>
                         <label className="ca-label" style={{ fontSize: 9 }}>{f.label}</label>

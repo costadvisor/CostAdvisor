@@ -198,12 +198,15 @@ def test_reopening_a_brief_or_prep_is_audited_once(client_as, tenant_a, brief_mo
 def test_brief_is_deterministic(client_as, tenant_a, brief_model):
     """Scrum 11 — the costing engine must produce identical output for identical
     input on repeated runs (no nondeterminism in the calc path). Compare two
-    fresh calls field-by-field, excluding only the AI narrative (Ollama text)."""
+    fresh calls field-by-field, excluding only the AI narrative (Ollama text)
+    and who wrote it: one call can hit the AI cache while the other falls back
+    to the rules."""
     c = client_as(tenant_a)
     a = c.post("/api/costing/brief", json={"cost_model_id": str(brief_model.id)}).json()
     b = c.post("/api/costing/brief", json={"cost_model_id": str(brief_model.id)}).json()
-    a.pop("narrative", None)
-    b.pop("narrative", None)
+    for r in (a, b):
+        r.pop("narrative", None)
+        r.pop("narrative_source", None)
     assert a == b
     # And the numeric anchors are exactly what the inputs imply (regression guard)
     assert a["current_should_cost"] == pytest.approx(111.0)
@@ -462,3 +465,144 @@ def test_gap_alert_names_supplier_and_destination(tenant_a, brief_model, db):
 
     cm = db.query(CostModel).filter(CostModel.id == brief_model.id).one()
     assert _gap_trigger(db, cm, 10)["message"].startswith("Sodium Hydroxide (Acme Chemicals → France) is ")
+
+
+def add_later_version(db, cm, base_year, base_quarter, base_price):
+    """A second formula version based after the last price paid, the way
+    recording an outcome adds one (the agreed price as the new starting point),
+    with the same cost lines as the first."""
+    first = min(cm.formula_versions, key=lambda v: (v.base_year, v.base_quarter))
+    fv = FormulaVersion(
+        cost_model_id=cm.id, base_price=base_price, base_year=base_year, base_quarter=base_quarter,
+        formula_type="simple", margin_type="pct", margin_value=0,
+    )
+    db.add(fv)
+    db.flush()
+    db.add_all([
+        FormulaComponent(formula_version_id=fv.id, label=c.label, commodity_id=c.commodity_id, weight=c.weight)
+        for c in first.components
+    ])
+    db.commit()
+    db.expire_all()
+    return fv
+
+
+def test_a_version_based_after_the_last_price_does_not_reprice_today(client_as, tenant_a, brief_model, db):
+    """QA 2026-11 (J1, Kemira after an outcome): recording an outcome adds a
+    version based in a later quarter. The brief took the newest version and
+    re-priced today from the agreed price (should-cost 300 instead of 291,
+    "measured from Q1-27"). Today is priced with the version in force at the
+    as-of quarter, and every quarter of the window with its own version, so
+    the brief and Squeeze still agree on what was overpaid."""
+    add_later_version(db, brief_model, 2024, 4, 200)   # after the last price (Q2-24)
+
+    c = client_as(tenant_a)
+    b = c.post("/api/costing/brief", json={"cost_model_id": str(brief_model.id)}).json()
+    assert b["as_of_label"] == f"Q{CUR_Q}-{str(CUR_Y)[-2:]}"
+    assert b["base_period_label"] == f"Q{BASE_Q}-{str(BASE_Y)[-2:]}"   # not Q4-24
+    assert b["current_should_cost"] == pytest.approx(111.0)             # not 222
+    assert b["gap"] == pytest.approx(39.0)
+    assert b["total_impact"] == pytest.approx(390.0)
+    assert sum(d["contribution_to_gap"] for d in b["drivers"]) == pytest.approx(11.0)
+
+    squeeze = c.post("/api/costing/squeeze", json={"cost_model_id": str(brief_model.id)}).json()
+    assert squeeze["cumulative_impact"] == pytest.approx(b["total_impact"])
+
+
+# ── The AI summary is checked against the brief's own numbers ─────────────
+
+# The demo Kemira brief's cost lines (QA 2026-11), with neutral names: the
+# real line and index names are licensed drop text and must not be committed.
+_DEMO_DRIVERS = [
+    {"component_label": "Acid input", "index_name": "Power index EU",
+     "index_change_pct": -8.59, "contribution_to_gap": -9.0152, "component_cost": 95.98,
+     "window_change_pct": -3.21, "direction": "down"},
+    {"component_label": "Metal input", "index_name": "Metal index NA",
+     "index_change_pct": -2.85, "contribution_to_gap": -2.7369, "component_cost": 93.26,
+     "window_change_pct": 9.27, "direction": "down"},
+    {"component_label": "Fixed costs LCI", "index_name": "Labour index EU",
+     "index_change_pct": 14.07, "contribution_to_gap": 3.3756, "component_cost": 27.38,
+     "window_change_pct": 3.7, "direction": "up"},
+    {"component_label": "Power input", "index_name": "Power index EU",
+     "index_change_pct": -8.59, "contribution_to_gap": -1.803, "component_cost": 19.2,
+     "window_change_pct": -3.21, "direction": "down"},
+]
+
+
+def _demo_check(text):
+    from app.services.narrative import check_ai_narrative
+    facts = ("Product: Ferric chloride 40% solution\n"
+             "- Acid input: index down 8.6% since Q1-23, moving the should-cost by -€9/t\n"
+             "Price gap today: +€48/t (+16.4% of should-cost)\nTotal: +€67,922")
+    return check_ai_narrative(text, facts=facts, drivers=_DEMO_DRIVERS, currency="EUR",
+                              gap=47.7685, gap_pct=16.41, total_impact=67922.46,
+                              should_cost=291.1615, actual_price=338.93)
+
+
+def test_the_summary_check_rejects_what_qa_found():
+    """QA 2026-11: each of these sat in the AI summary beside correct tables."""
+    assert "percentage" in _demo_check("Kemira captures an excessive margin of €16.4%.")
+    assert "future" in _demo_check("Over the next 8 quarters (Q3-24 to Q2-26) this adds up.")
+    assert "wrong cost line" in _demo_check("The decline in power input costs (-€9/t) matters.")
+    assert "not the brief's" in _demo_check("These drivers create a €12/t discrepancy.")
+    assert "desqueeze" in _demo_check("The buyer can recover the desqueeze.")
+
+
+def test_the_summary_check_passes_the_brief_s_own_figures():
+    """Display rounding, a name's own percentage and "€68k" are the brief's figures."""
+    assert _demo_check(
+        "Acid input fell €9/t as Power index EU dropped 8.6% since Q1-23. "
+        "Fixed costs LCI added €3.38/t on a 14.1% rise, and power input took €1.80/t off. "
+        "The last price paid of €339/t sits €48/t (16.4%) above the should-cost of €291/t, "
+        "and over Q3-24 to Q2-26 the team paid about €68k above it."
+    ) is None
+
+
+def test_a_wrong_ai_summary_is_replaced_by_the_rules(client_as, tenant_a, brief_model, monkeypatch):
+    """The brief endpoint shows the model's text only when it passes the check,
+    and says who wrote what it shows. The check sees cached answers too: it
+    runs on whatever `ollama_generate` returns."""
+    import app.services.narrative as narrative
+
+    def reply_with(text):
+        async def fake(prompt, system=None):
+            return text
+        return fake
+
+    c = client_as(tenant_a)
+    body = {"cost_model_id": str(brief_model.id)}
+
+    monkeypatch.setattr(narrative, "ollama_generate",
+                        reply_with("Energy added $14/kg; a $25/kg discrepancy remains."))
+    b = c.post("/api/costing/brief", json=body).json()
+    assert b["narrative_source"] == "rules"
+    assert "$25" not in b["narrative"] and "squeeze" not in b["narrative"].lower()
+
+    good = ("Caustic feedstock rose 20.0% since Q1-24, adding $14/kg to the should-cost. "
+            "The last price paid of $150/kg is $39/kg (35.1%) above the should-cost of $111/kg.")
+    monkeypatch.setattr(narrative, "ollama_generate", reply_with(good))
+    b = c.post("/api/costing/brief", json=body).json()
+    assert (b["narrative_source"], b["narrative"]) == ("ai", good)
+
+
+def test_a_slow_model_does_not_hold_the_brief(monkeypatch):
+    """A shared local model took a minute or more per brief, and the page sat
+    on "Building the answer…" for it. Past NARRATIVE_WAIT_S the rule-based
+    summary shows; the model's call keeps running (and caches its answer)."""
+    import asyncio
+    import time
+    import app.services.narrative as narrative
+
+    async def slow(prompt, system=None):
+        await asyncio.sleep(1.0)
+        return "late"
+
+    monkeypatch.setattr(narrative, "ollama_generate", slow)
+    monkeypatch.setattr(narrative, "NARRATIVE_WAIT_S", 0.05)
+    t = time.monotonic()
+    text, source = asyncio.run(narrative.generate_enhanced_narrative(
+        "PAC", "Kemira", _DEMO_DRIVERS, gap=47.7685, gap_pct=16.41, total_impact=None,
+        currency="EUR", period_label="Q3-24 to Q2-26", num_periods=8, base_period_label="Q1-23",
+        unit="t", scale=291.1615, actual_price=338.93))
+    assert source == "rules" and "late" not in text
+    assert time.monotonic() - t < 0.9

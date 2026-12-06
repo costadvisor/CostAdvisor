@@ -383,6 +383,11 @@ class StrategyAction(Base):
         Integer, ForeignKey("playbook_levers.id", ondelete="SET NULL"), nullable=True)
     custom_lever_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("custom_levers.id", ondelete="SET NULL"), nullable=True)
+    # Journeys build: what the action is about on the team side (optional).
+    cost_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cost_models.id", ondelete="SET NULL"), nullable=True)
+    supplier_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True)
     title: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -52,7 +52,7 @@ button.ixl-cluster-name:focus-visible { outline: 2px solid var(--accent); outlin
 /* Badges stay on the eyebrow's line when they fit, else drop under it, right-aligned. */
 .ixl-card-badges { display: flex; gap: 4px; flex-shrink: 0; align-items: center; margin-left: auto; }
 .ixl-card-name {
-  font-family: 'Syne', sans-serif; font-size: 14.5px; font-weight: 700;
+  font-family: var(--font-display); font-size: 14.5px; font-weight: 700;
   line-height: 1.25; color: var(--text); margin-bottom: 8px;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
@@ -82,7 +82,7 @@ button.ixl-cluster-name:focus-visible { outline: 2px solid var(--accent); outlin
 }
 
 /* ── Detail page ───────────────────────────────────────────────────── */
-.ixl-detail .ix-dh-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; letter-spacing: .2px; }
+.ixl-detail .ix-dh-sub { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .2px; }
 .ixl-dh-chip { font-variant-numeric: tabular-nums; }
 .ixl-dh-chip.is-link { cursor: pointer; text-decoration: none; }
 .ixl-dh-chip.is-link:hover { border-color: var(--accent); color: var(--text); }
@@ -105,17 +105,17 @@ button.ixl-cluster-name:focus-visible { outline: 2px solid var(--accent); outlin
 .ixl-pcard.is-group { border-style: dashed; }
 .ixl-pcard.is-line-only { background: var(--neutral-bg-soft); }
 .ixl-pid {
-  font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 600;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 600;
   letter-spacing: .3px; color: var(--accent); overflow-wrap: anywhere;
 }
 .ixl-pcard-name {
-  font-family: 'Syne', sans-serif; font-size: 14.5px; font-weight: 700; line-height: 1.25;
+  font-family: var(--font-display); font-size: 14.5px; font-weight: 700; line-height: 1.25;
   color: var(--text); margin: 3px 0 6px;
 }
 .ixl-pcard-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 10.5px; color: var(--muted); }
 .ixl-pcard-note { font-size: 10.5px; color: var(--muted); line-height: 1.5; margin-bottom: 8px; }
 .ixl-pcard-note strong { color: var(--text-secondary); font-weight: 600; }
-.ixl-codes { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: var(--text-secondary); }
+.ixl-codes { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-secondary); }
 .ixl-group-label { margin: 22px 0 10px; }
 
 /* Rail lists */
@@ -136,7 +136,7 @@ button.ixl-cluster-name:focus-visible { outline: 2px solid var(--accent); outlin
 }
 .ixl-facts dd { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--text-secondary); }
 .ixl-facts dd strong { color: var(--text); font-weight: 600; }
-.ixl-facts .ixl-mono { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; overflow-wrap: anywhere; }
+.ixl-facts .ixl-mono { font-family: var(--font-mono); font-size: 10.5px; overflow-wrap: anywhere; }
 
 /* Demand tab */
 .ixl-demand td.ixl-ind-cell { vertical-align: top; background: var(--neutral-bg-soft); }
@@ -144,7 +144,7 @@ button.ixl-cluster-name:focus-visible { outline: 2px solid var(--accent); outlin
 .ixl-demand tbody tr:first-child td { border-top: none; }
 .ixl-demand a { color: var(--text); text-decoration: none; font-weight: 600; }
 .ixl-demand a:hover { color: var(--accent); text-decoration: underline; }
-.ixl-demand .ixl-code { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.ixl-demand .ixl-code { font-family: var(--font-mono); font-size: 10px; color: var(--muted); white-space: nowrap; }
 .ixl-pid-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .ixl-pid-chips a.ix-tag { font-size: 10.5px; font-weight: 500; }
 

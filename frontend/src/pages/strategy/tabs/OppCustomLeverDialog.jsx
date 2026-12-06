@@ -48,7 +48,7 @@ export default function OppCustomLeverDialog({ objectives = [], defaultGemstone,
     <OppDialog title="Add custom opportunity" onClose={onClose} width={600}>
       <form className="so-aform" onSubmit={submit} noValidate>
         <div className="so-field so-span-2">
-          <label htmlFor="so-cl-gem">Gemstone category</label>
+          <label htmlFor="so-cl-gem">Lever family</label>
           <select id="so-cl-gem" className="ix-select so-wide" value={v.gemstone} onChange={set('gemstone')}>
             {GEMSTONES.map((g) => <option key={g.code} value={g.code}>{g.name}</option>)}
           </select>

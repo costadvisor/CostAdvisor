@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import api, { formatApiError } from '../../api';
-import { useAuth } from '../../AuthContext';
-import { useConfirm } from '../../components/ConfirmDialog';
-import { useToast } from '../../components/Toast';
+import WorkspaceStrip from '../../components/market/WorkspaceStrip';
+import TrackItDialog from '../../components/market/TrackItDialog';
+import useWorkspace from '../../components/market/useWorkspace';
+import { useJourney } from '../../journeys/JourneyContext';
 import {
   DetailHeader, Tabs, TabPanel, useTabParam, RegionChips, SupplyBadge, EmptyState, ErrorState,
   LoadingPage, useApi, normalizeRegion, fmt, lineFlags, productHref, lineHref, productsHref, linesHref,
@@ -11,19 +11,35 @@ import {
 } from '../../components/intel';
 import MarketTab from './product/MarketTab';
 import ProductIntelTab from './product/ProductIntelTab';
+import MakersTab from './product/MakersTab';
+import ProductReportTab from './product/ProductReportTab';
+import RecipeTab from './product/RecipeTab';
 import '../../styles/intel-product.css';
+import '../../styles/j-market.css';
 
 /* Intelligence › Products › :pid — the product page shell.
  *
- * One request for the header and tab 2 (GET /api/intel/products/{pid}); tab 1
- * fetches its own market payload for the viewing region. URL state:
- *   ?tab=market|intel   ?region=<drop code>   ?variant=<recipe variant>  */
+ * One request for the header and the Library tabs (GET /api/intel/products/{pid});
+ * "Cost drivers" fetches its own market payload for the viewing region; the
+ * Workspace strip and the producers' tags read the team's side
+ * (GET /api/intel/products/{pid}/workspace?team_id=). URL state:
+ *   ?tab=market|formula|makers|report|intel   ?region=<drop code>   ?variant=<formula variant>
+ * `?tab=recipe` (the Formula tab's old id) still opens the Formula tab. The
+ * Formula tab reads and uses the product's formula, with the team's own
+ * formulas and their editor; the Formulas page lists every formula. */
 
-const TABS = [
-  { id: 'market', label: 'Market & Costs' },
-  { id: 'intel', label: 'Product Intelligence' },
+const ALL_TABS = [
+  { id: 'market', label: 'Cost drivers' },
+  { id: 'formula', label: 'Formula' },
+  { id: 'makers', label: 'Producers' },
+  { id: 'report', label: 'Market report' },
+  { id: 'intel', label: 'Product details' },
 ];
-const TAB_IDS = TABS.map((t) => t.id);
+// Old tab ids that still open their tab.
+const TAB_ALIASES = { recipe: 'formula' };
+// Recent lookups kept in prefs.home.recent (the New sourcing home shows six).
+const RECENT_KEEP = 8;
+const TAB_IDS = [...ALL_TABS.map((t) => t.id), ...Object.keys(TAB_ALIASES)];
 
 /* A region code from the URL, matched against the product's own drop codes
  * (so ?region=gl, GL and GLOBAL all land on "GL"). */
@@ -100,133 +116,17 @@ function RedirectNote({ from }) {
   );
 }
 
-/* Add to portfolio (docs/api/intel_catalogue.md §5.2, `add_to_portfolio`).
- *
- * If the active team already has a product linked to the recipe that prices
- * this card, the action becomes "In your portfolio" and opens it. Otherwise it
- * asks, creates a team product linked to that platform template
- * (POST /api/products) and opens the Cost Model Builder on it, which loads the
- * recipe; the template gives the product its family and product line. The
- * shared axios client sends every 403 to /dashboard, so these
- * requests accept 403 as an answer and the button is disabled up front for a
- * role that cannot add products. The role check mirrors the server's fallback
- * rule (owner and admin may edit, member may view); a custom team role is not
- * visible to the browser, so a 403 from the POST is still handled in place. */
-const QUIET_403 = { validateStatus: (s) => (s >= 200 && s < 300) || s === 403 };
-
-function usePortfolioMatch(product, activeTeamId) {
-  const a = product.add_to_portfolio;
-  const [state, setState] = useState({ status: 'idle', product: null, costModelId: null });
-  useEffect(() => {
-    if (!a || !activeTeamId) { setState({ status: 'idle', product: null, costModelId: null }); return undefined; }
-    let alive = true;
-    setState({ status: 'loading', product: null, costModelId: null });
-    const templates = new Set([a.template_id, product.template_id].filter(Boolean));
-    (async () => {
-      try {
-        const res = await api.get('/api/products', { params: { team_id: activeTeamId }, ...QUIET_403 });
-        if (!alive) return;
-        if (res.status === 403) { setState({ status: 'forbidden', product: null, costModelId: null }); return; }
-        const match = (res.data || []).find((p) => templates.has(p.formula_template_id));
-        if (!match) { setState({ status: 'absent', product: null, costModelId: null }); return; }
-        const cms = await api.get('/api/cost-models', { params: { team_id: activeTeamId }, ...QUIET_403 });
-        if (!alive) return;
-        const cm = cms.status === 403 ? null : (cms.data || []).find((c) => c.product_id === match.id);
-        setState({ status: 'present', product: match, costModelId: cm?.id || null });
-      } catch {
-        if (alive) setState({ status: 'error', product: null, costModelId: null });
-      }
-    })();
-    return () => { alive = false; };
-  }, [a, product.template_id, activeTeamId]);
-  return state;
-}
-
-function DisabledAction({ label, tip }) {
+/* The header's one action, for a product the team does not buy yet: the
+ * Track-it dialog makes the product, its supplier and its cost model in one
+ * go and lands on the product home. Once the team buys it (or has it as a
+ * draft), or when the caller's role may not add products, the team strip
+ * under the header carries the action instead, so it is not shown twice. */
+function TrackAction({ product, onTrack }) {
+  const tip = !product.add_to_portfolio ? 'No formula for this product yet.' : null;
   return (
-    <span className="ixd-add-wrap" title={tip} tabIndex={0} aria-label={`${label}: ${tip}`}>
-      <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" disabled aria-hidden>{label}</button>
-    </span>
-  );
-}
-
-function AddToPortfolio({ product }) {
-  const { user, teams, activeTeamId } = useAuth();
-  const confirm = useConfirm();
-  const { addToast } = useToast();
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const a = product.add_to_portfolio;
-  const team = teams.find((t) => t.id === activeTeamId) || null;
-  const match = usePortfolioMatch(product, activeTeamId);
-  const name = product.name || product.pid;
-
-  if (!a) {
-    return <DisabledAction label="Add to portfolio" tip="This product has no cost recipe yet, so it cannot be added to a portfolio." />;
-  }
-  if (!team) {
-    return <DisabledAction label="Add to portfolio" tip="Select a team first: products are added to the active team's portfolio." />;
-  }
-  if (match.status === 'present') {
-    const p = match.product;
-    const to = match.costModelId ? `/portfolio/${match.costModelId}` : a.route;
-    const tip = match.costModelId
-      ? `${p.name} is in ${team.name}'s portfolio. Open it in Portfolio.`
-      : `${p.name} is in ${team.name}'s portfolio without a cost model yet. Open the Cost Model Builder to complete it.`;
-    return (
-      <Link className="ca-btn ca-btn-ghost ca-btn-sm ixd-in-portfolio" to={to}
-        state={match.costModelId ? undefined : { productId: p.id }} title={tip}>
-        <span className="ixd-in-portfolio-tick" aria-hidden>✓</span> In your portfolio
-      </Link>
-    );
-  }
-  const canAdd = !!user && (user.is_super_admin || team.role === 'owner' || team.role === 'admin');
-  if (!canAdd || match.status === 'forbidden') {
-    return (
-      <DisabledAction label="Add to portfolio"
-        tip={`Your role in ${team.name} cannot add products. Ask a team owner or admin to add ${name}.`} />
-    );
-  }
-  if (match.status === 'loading') {
-    return <DisabledAction label="Add to portfolio" tip={`Checking ${team.name}'s portfolio…`} />;
-  }
-
-  const onAdd = async () => {
-    const regionName = (product.region_info || []).find((r) => r.app_region === a.default_region)?.name
-      || a.default_region;
-    const regionNote = a.default_region && a.default_region !== 'Europe'
-      ? ` The builder opens on Europe; this product is priced in ${regionName} by default, so pick that region there.`
-      : '';
-    const ok = await confirm({
-      title: `Add ${name} to ${team.name}'s portfolio?`,
-      message: `This creates the product in ${team.name}, linked to the ${product.pid} cost recipe, `
-        + `and opens the Cost Model Builder to finish the cost model.${regionNote}`,
-      confirmLabel: 'Add to portfolio',
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      const res = await api.post('/api/products', {
-        name,
-        unit: a.unit || 't',
-        formula_template_id: a.template_id,
-      }, { params: { team_id: activeTeamId }, ...QUIET_403 });
-      if (res.status === 403) {
-        addToast(`Your role in ${team.name} cannot add products.`, 'error');
-        return;
-      }
-      navigate(a.route, { state: { productId: res.data.id } });
-    } catch (err) {
-      addToast(`Could not add ${name}: ${formatApiError(err)}`, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={onAdd} disabled={busy}
-      title={`Add ${name} to ${team.name}'s portfolio and open the Cost Model Builder`}>
-      {busy ? 'Adding…' : 'Add to portfolio'}
+    <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={onTrack} disabled={!!tip}
+      title={tip || 'Add to Portfolio, with a live should-cost from this formula'}>
+      Add to Portfolio
     </button>
   );
 }
@@ -236,10 +136,17 @@ export default function ProductDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useTabParam(TAB_IDS);
+  const [rawTab, setTab] = useTabParam(TAB_IDS);
+  const [tracking, setTracking] = useState(false);
   const { data: product, error, status, loading, reload } = useApi(
     pid ? `/api/intel/products/${encodeURIComponent(pid)}` : null,
   );
+  const { data: ws, loading: wsLoading, hasTeam } = useWorkspace(product?.pid);
+  const hasReport = (product?.reports || []).length > 0;
+  const tabs = useMemo(() => ALL_TABS.filter((t) => t.id !== 'report' || hasReport), [hasReport]);
+  const tabId = TAB_ALIASES[rawTab] || rawTab;
+  const tab = tabId === 'report' && product && !hasReport ? 'market' : tabId;
+  const goTab = useCallback((id) => { setTab(id); window.scrollTo({ top: 0, behavior: 'smooth' }); }, [setTab]);
 
   /* A pointer or duplicate PID is answered with its target: replace the URL
    * with the target's (keeping tab and region), and carry the note across. */
@@ -250,11 +157,44 @@ export default function ProductDetailPage() {
   }, [product, pid, navigate, location.search]);
   const redirectedFrom = product?.redirected_from || location.state?.redirectedFrom || null;
 
+  /* The Buy something new checklist ticks from real visits: "What drives its
+   * cost" ticks `drivers`, "Who makes it" ticks `makers`. Once per visit per
+   * tab, only on the Buy something new profile and only when not already done
+   * (one prefs write). */
+  const { journeyKey, onboarding, markOnboarding, prefs, savePrefs } = useJourney();
+  const ticked = useRef(new Set());
+  useEffect(() => {
+    if (journeyKey !== 'buy_new' || !product) return;
+    const stepKey = tab === 'market' ? 'drivers' : tab === 'makers' ? 'makers' : null;
+    if (!stepKey || ticked.current.has(stepKey)) return;
+    ticked.current.add(stepKey);
+    if ((onboarding?.done || []).includes(stepKey)) return;
+    markOnboarding({ doneStep: stepKey });
+  }, [journeyKey, tab, product, onboarding, markOnboarding]);
+
   const regions = useMemo(() => product?.regions || [], [product]);
   const region = matchRegion(regions, params.get('region'))
     || (product?.default_region && matchRegion(regions, product.default_region))
     || regions[0]
     || null;
+
+  /* Products looked up recently, for the New sourcing home: prefs.home.recent,
+   * newest first, one entry per product, at most RECENT_KEEP. One write per
+   * product per visit, none when it is already first. Built on the latest
+   * prefs (savePrefs' function form), so it never undoes the checklist tick
+   * above. */
+  const recorded = useRef(null);
+  useEffect(() => {
+    if (!product?.pid || recorded.current === product.pid) return;
+    recorded.current = product.pid;
+    if (Array.isArray(prefs.home?.recent) && prefs.home.recent[0]?.pid === product.pid) return;
+    const entry = { pid: product.pid, name: product.name || product.full_name || product.pid, region, at: new Date().toISOString() };
+    savePrefs((latest) => {
+      const recent = Array.isArray(latest.home?.recent) ? latest.home.recent : [];
+      return { home: { ...(latest.home || {}), recent: [entry, ...recent.filter((r) => r?.pid !== product.pid)].slice(0, RECENT_KEEP) } };
+    });
+  }, [product, region, prefs, savePrefs]);
+
   const regionVariants = useMemo(() => {
     const info = (product?.region_info || []).find((r) => r.code === region);
     return info?.variants || [];
@@ -289,8 +229,8 @@ export default function ProductDetailPage() {
       <div className="ix-page ix-narrow">
         <EmptyState
           title="Product not found"
-          body={<>There is no product with the code <strong className="ixd-pid">{pid}</strong> in the Intelligence catalogue.</>}
-          action={<Link className="ca-btn ca-btn-ghost ca-btn-sm" to="/intelligence/products">Back to products</Link>}
+          body={<>No product with the code <strong className="ixd-pid">{pid}</strong>.</>}
+          action={<Link className="ca-btn ca-btn-ghost ca-btn-sm" to="/intelligence/products">All products</Link>}
         />
       </div>
     );
@@ -318,7 +258,15 @@ export default function ProductDetailPage() {
       ? { label: product.line.name, to: lineHref(product.line.id) }
       : { label: product.line_label || UNPUBLISHED_LINE },
   ];
-  const showRegionBar = tab === 'market' && regions.length > 0;
+  // The formula is per region too, so it shares the viewing region.
+  const showRegionBar = (tab === 'market' || tab === 'formula') && regions.length > 0;
+  /* One place for the team action. The strip shows when the team buys it
+   * (its prices, and the link to Portfolio), has it as a draft, or when the
+   * caller's role may not add products (it says who can, and offers the
+   * producers to an open action). Otherwise the header's "Add to Portfolio". */
+  const cannotTrack = !!(hasTeam && ws?.team && !ws.team.can_track);
+  const showStrip = !!ws?.tracked || cannotTrack;
+  const showAdd = !(hasTeam && wsLoading) && !showStrip;
 
   return (
     <div className="ixd-page ca-fade-in">
@@ -327,10 +275,10 @@ export default function ProductDetailPage() {
         title={title}
         subtitle={subtitle}
         meta={<HeaderMeta product={product} regionCount={regions.length} />}
-        actions={<AddToPortfolio product={product} />}
+        actions={showAdd ? <TrackAction product={product} onTrack={() => setTracking(true)} /> : null}
         tabs={(
           <div className="ixd-tabbar">
-            <Tabs tabs={TABS} value={tab} onChange={setTab} idBase="product" ariaLabel="Product sections" />
+            <Tabs tabs={tabs} value={tab} onChange={setTab} idBase="product" ariaLabel="Product sections" />
             {showRegionBar && (
               <div className="ixd-regionbar">
                 <RegionChips
@@ -349,6 +297,10 @@ export default function ProductDetailPage() {
         <RedirectNote from={redirectedFrom} />
       </DetailHeader>
       <div className="ix-detail-body">
+        {showStrip && (
+          <WorkspaceStrip product={product} ws={ws} hasTeam={hasTeam} loading={wsLoading} region={region}
+            onTrack={() => setTracking(true)} />
+        )}
         <TabPanel id="market" active={tab} idBase="product">
           <MarketTab
             key={product.pid}
@@ -357,13 +309,31 @@ export default function ProductDetailPage() {
             region={region}
             variant={variant}
             onVariantChange={setVariant}
-            onShowIntel={() => setTab('intel')}
+            onShowIntel={() => goTab('makers')}
           />
         </TabPanel>
+        <TabPanel id="formula" active={tab} idBase="product">
+          <RecipeTab key={product.pid} product={product} region={region} variant={variant}
+            onVariantChange={setVariant} ws={ws} hasTeam={hasTeam} />
+        </TabPanel>
+        <TabPanel id="makers" active={tab} idBase="product">
+          <MakersTab key={product.pid} product={product} ws={ws} hasTeam={hasTeam} region={region}
+            onTrack={() => setTracking(true)} onReport={() => goTab('report')} />
+        </TabPanel>
+        {hasReport && (
+          <TabPanel id="report" active={tab} idBase="product">
+            {tab === 'report' && (
+              <ProductReportTab product={product} />
+            )}
+          </TabPanel>
+        )}
         <TabPanel id="intel" active={tab} idBase="product">
-          <ProductIntelTab pid={product.pid} product={product} />
+          <ProductIntelTab pid={product.pid} product={product} split />
         </TabPanel>
       </div>
+      {tracking && (
+        <TrackItDialog product={product} ws={ws} region={region} onClose={() => setTracking(false)} />
+      )}
     </div>
   );
 }

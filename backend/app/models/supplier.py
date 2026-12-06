@@ -16,6 +16,9 @@ class Supplier(Base):
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     country: Mapped[str | None] = mapped_column(String(64))
+    # Which catalogue producer this supplier is (consolidation C2). NULL = not matched yet.
+    producer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("producers.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

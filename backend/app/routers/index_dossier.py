@@ -28,7 +28,7 @@ from app.schemas.index_dossier import (
 from app.services.audit import log_event
 from app.services.index_dossier import (
     active_calibration, dossier_for, recompute_volatility_calibration,
-    volatility_percentile,
+    talking_points_for, volatility_percentile,
 )
 
 router = APIRouter()
@@ -116,6 +116,23 @@ def get_dossier(commodity_id: int, region: str | None = Query(None),
         producer_roles=resolved.producer_roles,
         pointers=resolved.pointers,
     )
+
+
+@router.get("/talking-points")
+def get_talking_points(ids: str = Query(..., description="Comma-separated commodity ids"),
+                       region: str | None = Query(None),
+                       db: Session = Depends(get_db),
+                       current_user: User = Depends(get_current_user)):
+    """The Library's negotiation pointers for several series in one call
+    (journeys build): `{"points": {"<commodity_id>": [{title, body}, ...]}}`.
+    A series with no dossier is absent. For pages that list several indexes
+    (the brief, prep, a home's "what moved") without one request per index."""
+    try:
+        wanted = [int(x) for x in ids.split(",") if x.strip()][:50]
+    except ValueError:
+        raise HTTPException(422, "ids must be comma-separated integers")
+    points = talking_points_for(db, wanted, region=region)
+    return {"points": {str(k): v for k, v in points.items()}}
 
 
 @router.get("/series/{commodity_id}/volatility", response_model=VolatilityOut)

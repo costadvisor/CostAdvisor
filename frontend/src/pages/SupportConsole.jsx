@@ -3,9 +3,10 @@ import api from '../api';
 import SupportAdminTab from '../components/SupportAdminTab';
 
 /**
- * The support staff console, on its own route.
+ * The support staff console: the Staff area's Support console (/staff/support;
+ * the old /support-console redirects here).
  *
- * It already existed as a tab inside /admin, but that page hard-denies anyone
+ * It used to be a tab inside /admin as well, but that page hard-denies anyone
  * who is not a super admin — so the **Support Agent** platform role, which the
  * support migration seeded precisely so staff access would not require super
  * admin, had full API access and no way to reach any of it. This route is the
@@ -18,8 +19,8 @@ import SupportAdminTab from '../components/SupportAdminTab';
  * render-condition away from a non-super-admin. A separate route keeps /admin
  * exactly as restricted as it was.
  *
- * The same `SupportAdminTab` component backs both, so there is one console, not
- * a second copy that drifts.
+ * The Admin tab is gone (consolidation C7): this is the one console, and
+ * /staff/users?tab=support sends old links here.
  */
 export default function SupportConsole() {
   // `staff` is tri-state on purpose: null means "not answered yet". Rendering
@@ -39,7 +40,7 @@ export default function SupportConsole() {
   if (staff === null) {
     return (
       <div className="ca-page ca-fade-in">
-        <div className="ca-h1">Support Console</div>
+        <div className="ca-h1">Support console</div>
         <p className="ca-subtitle">Checking access…</p>
       </div>
     );
@@ -59,9 +60,9 @@ export default function SupportConsole() {
 
   return (
     <div className="ca-page ca-fade-in">
-      <div className="ca-h1">Support Console</div>
+      <div className="ca-h1">Support console</div>
       <p className="ca-subtitle">
-        Customer threads, canned responses, and the knowledge base.
+        Customer threads, canned replies and the help articles.
       </p>
       <SupportAdminTab />
     </div>

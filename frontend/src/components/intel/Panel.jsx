@@ -1,6 +1,8 @@
-import { useState, useId } from 'react';
+import Card from '../ui/Card';
 
-/* Card with an uppercase small title and a right-aligned muted caption.
+/* Card with a small title and a right-aligned muted caption. A thin wrapper
+ * over the shared Card (components/ui); it keeps the ix-panel class names so
+ * page styles written against them still apply.
  *
  *   <Panel title="Index components — EU" caption="EU feeds · Eurostat" flush>
  *     <table className="ix-table">…</table>
@@ -9,47 +11,12 @@ import { useState, useId } from 'react';
  * collapsible: the title becomes a disclosure button (defaultOpen, or control
  * it with open + onToggle). flush: no body padding (tables, charts that bleed).
  * footer: a muted strip under the body (source notes). */
-export default function Panel({
-  title, caption, actions, collapsible = false, defaultOpen = true, open: openProp, onToggle,
-  flush = false, footer, className = '', bodyClassName = '', id, children,
-}) {
-  const [openState, setOpenState] = useState(defaultOpen);
-  const open = openProp ?? openState;
-  const bodyId = useId();
-  const toggle = () => {
-    const next = !open;
-    if (openProp === undefined) setOpenState(next);
-    onToggle?.(next);
-  };
-  const hasHead = title || caption || actions;
+const SLOTS = {
+  root: 'ix-panel', head: 'ix-panel-head', title: 'ix-panel-title', toggle: 'ix-panel-toggle',
+  chev: 'ix-chev', headright: 'ix-panel-headright', caption: 'ix-panel-caption',
+  body: 'ix-panel-body', foot: 'ix-panel-foot',
+};
 
-  return (
-    <section id={id} className={`ix-panel${open ? '' : ' is-collapsed'} ${className}`}>
-      {hasHead && (
-        <div className="ix-panel-head">
-          <h2 className="ix-panel-title">
-            {collapsible ? (
-              <button type="button" className="ix-panel-toggle" aria-expanded={open} aria-controls={bodyId}
-                onClick={toggle}>
-                <span className="ix-chev" aria-hidden>▾</span>
-                <span>{title}</span>
-              </button>
-            ) : title}
-          </h2>
-          {(caption || actions) && (
-            <div className="ix-panel-headright">
-              {caption && <span className="ix-panel-caption">{caption}</span>}
-              {actions}
-            </div>
-          )}
-        </div>
-      )}
-      {open && (
-        <div id={bodyId} className={`ix-panel-body${flush ? ' flush' : ''} ${bodyClassName}`}>
-          {children}
-        </div>
-      )}
-      {open && footer && <div className="ix-panel-foot">{footer}</div>}
-    </section>
-  );
+export default function Panel(props) {
+  return <Card {...props} slots={SLOTS} />;
 }

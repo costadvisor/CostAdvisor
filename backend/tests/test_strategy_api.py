@@ -242,7 +242,10 @@ def test_landing_suggests_reachable_playbooks_and_adopt_is_idempotent(
     expected = _playbooks_of(FERRIC) | _playbooks_of(ALUM)
     assert SLUG in _playbooks_of(FERRIC) and SLUG in _playbooks_of(ALUM)
     assert len(_playbooks_of(ALUM)) > 1
-    assert set(suggested) == expected
+    # Journeys fix round: suggestions follow the product's family, so they are a
+    # subset of every playbook the products reach (odd reaches like alum ->
+    # polycarboxylate resins are no longer suggested).
+    assert set(suggested) <= expected and SLUG in set(suggested)
     for slug, row in suggested.items():
         assert {p["pid"] for p in row["products"]} == {
             pid for pid in (FERRIC, ALUM) if slug in _playbooks_of(pid)}
@@ -1002,7 +1005,7 @@ def test_a_custom_product_reaches_the_playbooks_of_its_own_line(db, tenant_a, cl
 
     c = client_as(tenant_a)
     suggested = {r["playbook_slug"] for r in c.get(_url("/categories", team)).json()["suggested"]}
-    assert suggested == _playbooks_of_line(line.line_key) and SLUG in suggested
+    assert set(suggested) <= set(_playbooks_of_line(line.line_key)) and SLUG in suggested  # family rule: a subset
     (tp,) = c.get(_url(f"/categories/{SLUG}", team)).json()["team_products"]
     assert (tp["pid"], tp["taxonomy_source"], tp["product_line_id"], tp["line_name"]) == (
         None, "manual", line.id, line.name)

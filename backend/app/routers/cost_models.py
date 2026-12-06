@@ -1,6 +1,8 @@
+import functools
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,10 +16,34 @@ from app.schemas.cost_model import (
     FormulaVersionCreate, FormulaVersionOut,
 )
 from app.services.audit import log_event
-from app.services.permissions import require_permission
+from app.services.permissions import has_permission, require_permission
 from app.services.formula_resolver import FormulaChainError, assert_valid_nesting, get_visible_coverage
 
 router = APIRouter()
+
+
+def _plain_data_errors(endpoint):
+    """A value the database cannot store (text longer than its column, a
+    number out of range) answers 422 with the reason, not a 500. It surfaces
+    at a flush mid-endpoint as often as at the commit, so the whole endpoint is
+    covered. The schema already fits component labels to their column; this
+    is the net for anything else, so a save never dies without saying why.
+    `functools.wraps` keeps the signature FastAPI reads for its dependencies."""
+    @functools.wraps(endpoint)
+    def run(*args, **kwargs):
+        try:
+            return endpoint(*args, **kwargs)
+        except DataError as exc:
+            db = kwargs.get("db")
+            if db is not None:
+                db.rollback()
+            text = str(getattr(exc, "orig", None) or exc).strip()
+            reason = text.splitlines()[0] if text else "invalid value"
+            raise HTTPException(
+                status_code=422,
+                detail=f"Could not save: one of the values is too long or out of range ({reason}).",
+            )
+    return run
 
 
 def resolve_commodity_id(db: Session, name: str) -> int | None:
@@ -126,6 +152,7 @@ def list_cost_models(
 
 
 @router.post("/", response_model=CostModelOut, status_code=201)
+@_plain_data_errors
 def create_cost_model(
     team_id: uuid.UUID,
     data: CostModelCreate,
@@ -210,10 +237,13 @@ def get_cost_model(
     if not cm:
         raise HTTPException(status_code=404, detail="Cost model not found")
     require_permission(db, current_user, cm.team_id, "cost_models.view")
-    return _with_as_of(db, cm, _build_cost_model_out(cm))
+    out = _with_as_of(db, cm, _build_cost_model_out(cm))
+    out.can_edit = has_permission(db, current_user, cm.team_id, "cost_models.edit")
+    return out
 
 
 @router.put("/{cost_model_id}", response_model=CostModelOut)
+@_plain_data_errors
 def update_cost_model(
     cost_model_id: uuid.UUID,
     data: CostModelUpdate,
@@ -260,6 +290,7 @@ def delete_cost_model(
 
 
 @router.post("/{cost_model_id}/renegotiate", response_model=FormulaVersionOut, status_code=201)
+@_plain_data_errors
 def renegotiate(
     cost_model_id: uuid.UUID,
     data: FormulaVersionCreate,
@@ -473,6 +504,7 @@ def list_nestable(
 
 
 @router.post("/{cost_model_id}/clone", response_model=CostModelOut, status_code=201)
+@_plain_data_errors
 def clone_cost_model(
     cost_model_id: uuid.UUID,
     db: Session = Depends(get_db),

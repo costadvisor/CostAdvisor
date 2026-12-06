@@ -1,0 +1,3 @@
+/* Alerts page (R-LIB). Tokens only. */
+.jal-chart { margin: 12px 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+@media (max-width: 560px) { .jal-chart .ix-hbars { --ix-hbar-label: 120px !important; } }

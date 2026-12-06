@@ -46,6 +46,34 @@ def _validate_adjustments(v: dict | None) -> dict | None:
     return out or None
 
 
+# formula_components.label is VARCHAR(64) (models/cost_model.py). Catalogue
+# recipe lines run longer (sodium aluminate, food-grade caustic soda: up to 78
+# characters), and a longer label 500'd the save on every client: the guided
+# start, Track it and the builder. The API shortens it once, here, so no client
+# has to; widening the column is a later migration.
+LABEL_MAX = 64
+
+
+def _dedupe_labels(components) -> None:
+    """Make every label unique within one formula, in place: a repeat becomes
+    'Name (2)', 'Name (3)', cut so it still fits LABEL_MAX. Two lines can share
+    a name after shortening, and the price-rise home and the call prep key the
+    lines by label, so a repeat would merge two lines into one."""
+    seen: set[str] = set()
+    for comp in components:
+        label = comp.label
+        if label in seen:
+            n = 2
+            while True:
+                suffix = f" ({n})"
+                candidate = label[:LABEL_MAX - len(suffix)].rstrip() + suffix
+                if candidate not in seen:
+                    break
+                n += 1
+            comp.label = candidate
+        seen.add(comp.label)
+
+
 class FormulaComponentItem(BaseModel):
     label: str
     commodity_name: str | None = None  # fallback: resolved to commodity_id on backend
@@ -65,6 +93,18 @@ class FormulaComponentItem(BaseModel):
     via_template_id: uuid.UUID | None = None
     line_region: str | None = None
     is_proxy: bool | None = None
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def fit_label(cls, v):
+        # Shortened, never refused: a 422 would block the journey as surely as
+        # the 500 did. A cut name ends in an ellipsis, so the page shows it was
+        # shortened. Only strings are touched; anything else fails as before.
+        if isinstance(v, str):
+            v = v.strip()
+            if len(v) > LABEL_MAX:
+                v = v[:LABEL_MAX - 1].rstrip() + "\u2026"
+        return v
 
 
 class FormulaVersionCreate(BaseModel):
@@ -105,6 +145,13 @@ class FormulaVersionCreate(BaseModel):
             raise ValueError("An expression is required for advanced formula mode")
         if (self.source_coverage_id is None) != (self.link_mode is None):
             raise ValueError("source_coverage_id and link_mode must be set together, or not at all")
+        return self
+
+    @model_validator(mode='after')
+    def unique_labels(self):
+        # The one payload that carries components: create (as `formula`) and
+        # renegotiate (new quarter or update in place) both pass through here.
+        _dedupe_labels(self.components)
         return self
 
     @field_validator("margin_type")
@@ -239,5 +286,8 @@ class CostModelOut(BaseModel):
     # carried forward).
     as_of_year: int | None = None
     as_of_quarter: int | None = None
+    # What the reader may do with this model, set on the single-model read so
+    # the builder can hide Edit for a read-only role instead of failing on save.
+    can_edit: bool | None = None
 
     model_config = {"from_attributes": True}

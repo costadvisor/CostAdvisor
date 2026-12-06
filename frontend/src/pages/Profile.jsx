@@ -1,8 +1,82 @@
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import PushNotifications from '../components/PushNotifications';
+import CustomizeMenu from '../components/nav/CustomizeMenu';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
+import { useJourney } from '../journeys/JourneyContext';
+import { JOURNEYS, JOURNEY_ORDER } from '../journeys/registry';
+import { TOOL_BY_KEY } from '../journeys/tools';
 import { THEMES } from '../utils/theme';
+import '../styles/j-onboarding.css';
+
+/* Journey and menu (journeys build): the journey sets the home, the menu and
+ * the guided start, never what a person may see or do. Switch it, customise
+ * the menu, run the guided start again, show the setup checklist again. */
+function JourneySection() {
+  const { journeyKey, journey, chooseJourney, menuKeys, customMenu, onboarding, markOnboarding } = useJourney();
+  const navigate = useNavigate();
+  const [customizing, setCustomizing] = useState(false);
+  const custom = customMenu;
+  const startDone = (onboarding.done || []).includes('start');
+
+  return (
+    <div className="ca-card" style={{ marginBottom: 20 }}>
+      <div className="ca-card-title">Profile and menu</div>
+      <p style={{ color: 'var(--text-secondary)', fontSize: 12, marginBottom: 16, marginTop: -8, lineHeight: 1.6 }}>
+        The journey sets the home page, the menu and the guided start. Rights do not change: every page stays in All tools.
+      </p>
+      <div className="jp-journeys" role="radiogroup" aria-label="Profile">
+        {JOURNEY_ORDER.map((k) => {
+          const j = JOURNEYS[k];
+          const on = k === journeyKey;
+          return (
+            <button key={k} type="button" role="radio" aria-checked={on} className={`jp-j ${on ? 'on' : ''}`}
+              style={{ '--jc': j.color }} onClick={() => !on && chooseJourney(k)}>
+              {on && <span className="jp-j-cur">Current</span>}
+              <span className="jp-j-name"><span className="jn-dot" aria-hidden /> {j.name}</span>
+              <span className="jp-j-quote">“{j.inTheirWords}”</span>
+            </button>
+          );
+        })}
+      </div>
+      {journey ? (
+        <div className="jp-rows">
+          <div className="jp-row">
+            <div className="jp-row-main">
+              <div className="jp-row-title">Menu</div>
+              <div className="jp-row-sub">{custom ? 'Customised.' : `${journey.name} default.`} Switching profile restores that profile's default menu.</div>
+              <div className="jp-menu">{menuKeys.map((k) => <span key={k}>{TOOL_BY_KEY[k]?.label || k}</span>)}</div>
+            </div>
+            <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setCustomizing(true)}>Customise menu…</button>
+          </div>
+          <div className="jp-row">
+            <div className="jp-row-main">
+              <div className="jp-row-title">Guided start{startDone ? ' · done' : ''}</div>
+              <div className="jp-row-sub">Two or three questions ({journey.name}). Running it again resets the setup checklist.</div>
+            </div>
+            <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm"
+              onClick={() => { markOnboarding({ dismissed: false, done: [] }); navigate('/start'); }}>
+              {startDone ? 'Restart' : 'Start'}
+            </button>
+          </div>
+          <div className="jp-row">
+            <div className="jp-row-main">
+              <div className="jp-row-title">Setup checklist on Home · {onboarding.dismissed ? 'hidden' : 'shown'}</div>
+              <div className="jp-row-sub">The setup steps of the profile, as one line on Home until done.</div>
+            </div>
+            {onboarding.dismissed
+              ? <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => markOnboarding({ dismissed: false })}>Show it again</button>
+              : <Link to="/home" className="ca-btn ca-btn-ghost ca-btn-sm">Open Home</Link>}
+          </div>
+        </div>
+      ) : (
+        <Link to="/welcome" className="ca-btn ca-btn-primary ca-btn-sm">Choose a profile</Link>
+      )}
+      {customizing && <CustomizeMenu onClose={() => setCustomizing(false)} />}
+    </div>
+  );
+}
 
 export default function Profile() {
   const { user, refreshUser, setTheme } = useAuth();
@@ -55,7 +129,7 @@ export default function Profile() {
   return (
     <div className="ca-page ca-fade-in">
       <div className="ca-h1">Profile</div>
-      <p className="ca-subtitle">Your personal preferences. Team-level settings live on the Team page.</p>
+      <p className="ca-subtitle">Account details, profile and menu, appearance. Team settings: <Link to="/team" style={{ color: 'var(--accent)' }}>Team</Link>.</p>
 
       {isImpersonating && (
         <div style={{
@@ -63,7 +137,7 @@ export default function Profile() {
           background: 'var(--accent2-dim)', color: 'var(--accent2)',
           border: '1px solid var(--danger-bg-strong)',
         }}>
-          You are currently impersonating another user. Profile edits are disabled until you stop impersonation.
+          Impersonating another user: profile edits are disabled.
         </div>
       )}
 
@@ -79,7 +153,7 @@ export default function Profile() {
       )}
 
       <div className="ca-card" style={{ marginBottom: 20 }}>
-        <div className="ca-card-title">Profile</div>
+        <div className="ca-card-title">Account</div>
         <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 16 }}>
           {user?.avatar_url && (
             <img
@@ -91,7 +165,7 @@ export default function Profile() {
           <div>
             <div style={{ fontSize: 12, color: 'var(--text)' }}>{user?.email}</div>
             <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-              Signed in via Google. Avatar and email are managed by your Google account.
+              Signed in with Google. Avatar and email come from the Google account.
             </div>
           </div>
         </div>
@@ -103,7 +177,7 @@ export default function Profile() {
             value={displayName}
             onChange={e => setDisplayName(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && profileDirty && !isImpersonating && handleSaveName()}
-            placeholder="Your name"
+            placeholder="Name"
             disabled={isImpersonating}
           />
         </div>
@@ -114,7 +188,7 @@ export default function Profile() {
             value={company}
             onChange={e => setCompany(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && profileDirty && !isImpersonating && handleSaveName()}
-            placeholder="Your company name"
+            placeholder="Company"
             disabled={isImpersonating}
           />
           <button
@@ -122,15 +196,17 @@ export default function Profile() {
             onClick={handleSaveName}
             disabled={!profileDirty || savingName || isImpersonating}
           >
-            {savingName ? 'Saving...' : 'Save'}
+            {savingName ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>
 
+      <JourneySection />
+
       <div className="ca-card" style={{ marginBottom: 20 }}>
         <div className="ca-card-title">Appearance</div>
         <p style={{ color: 'var(--text-secondary)', fontSize: 12, marginBottom: 18, marginTop: -8 }}>
-          Picks a color palette for your account. Saved on your user, follows you across devices.
+          Colour palette for this account, on every device.
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
           {THEMES.map(t => (
@@ -213,7 +289,7 @@ function ThemePreview({ theme, active, onSelect }) {
           <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 2 }}>
             Sample card
           </div>
-          <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>
             $12,480
           </div>
         </div>
@@ -243,7 +319,7 @@ function ThemePreview({ theme, active, onSelect }) {
       </div>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
         <div>
-          <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 14 }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14 }}>
             {theme.label}
           </div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>

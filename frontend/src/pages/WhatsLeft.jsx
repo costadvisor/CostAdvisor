@@ -83,7 +83,7 @@ export default function WhatsLeft() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
         {BLOCKED.map(item => (
           <div key={item.title} className="ca-card">
-            <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 15, fontWeight: 700, marginBottom: 8 }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700, marginBottom: 8 }}>
               {item.title}
             </div>
             <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 12 }}>{item.detail}</p>

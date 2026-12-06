@@ -541,7 +541,7 @@ def dynamics(lines: list[dict], cs: ComboSeries, series: dict[int, SeriesData],
         t0_move = ("flat vs Jan 2023" if _dir(t0["chg"]) == "flat"
                    else f"{_dir(t0['chg'])} {js_fixed(abs(t0['chg']))}% since Jan 2023")
         html3 = (
-            f"Over the last 3 months the should-cost index moved {moved} "
+            f"Over the last 3 months the cost index moved {moved} "
             f"({prev3:.1f} → {cur3:.1f}). The largest cost driver is "
             f"<strong>{e(t0['label'])}</strong> ({js_num(t0['wt'])}% weight), {t0_move}"
             f"{'' if t0['resolved'] else ' — this line has no direct public index and relies on a proxy or fixed estimate'}."
@@ -592,7 +592,7 @@ def dynamics(lines: list[dict], cs: ComboSeries, series: dict[int, SeriesData],
         nm = _cap((narratives.get(mover["series_key"]) or {}).get("why24m")) if mover["series_key"] else None
         same = mover["idx"] == top[0]["idx"]
         html24 = (
-            f"Over the 24-month window ({open_q}–{close_q}), the should-cost index ran from "
+            f"Over the 24-month window ({open_q}–{close_q}), the cost index ran from "
             f"{start_v:.1f} to {end_v:.1f} ({_signed1(net)} "
             f"points net), {seq}. The single biggest mover over this window was "
             f"<strong>{e(mover['label'])}</strong> ({js_num(mover['wt'])}% weight), which shifted "

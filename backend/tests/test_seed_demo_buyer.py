@@ -352,7 +352,8 @@ def test_the_adopted_categories_resolve_through_the_products_lines(db, config, s
         assert row["annual_spend"] > 0, slug
     # What the portfolio reaches beyond the adopted four is suggested.
     reached = {s for p in demo_buyer.PRODUCTS for s in _expected_playbooks(p.pid)}
-    assert {r["playbook_slug"] for r in landing["suggested"]} == reached - set(adopted)
+    # Suggestions follow the product's family: a subset of what is reached.
+    assert {r["playbook_slug"] for r in landing["suggested"]} <= reached - set(adopted)
 
     detail = svc.category_detail(ctx, db.get(Playbook, "coagulants"))
     assert detail["lever_count"] == expect.playbook_lever_count("coagulants")

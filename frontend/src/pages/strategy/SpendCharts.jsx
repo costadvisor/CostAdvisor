@@ -1,60 +1,9 @@
 import { useMemo, useState } from 'react';
 import { AXIS, useElementWidth, niceTicks, tickLabel, tipPosition } from '../../components/charts/util';
-import { seriesColor } from '../../components/intel';
 import { quarterLabel } from './SpendFormat';
 
 /* Hand-rolled SVG charts for the Spend Analysis tab. Colours are theme
- * variables only. */
-
-/* ── Donut: spend by supplier ──────────────────────────────────────── */
-export function SpendDonut({ items = [], size = 200, centerValue, centerLabel = 'Suppliers', colorOf = (_, i) => seriesColor(i) }) {
-  const total = items.reduce((s, d) => s + Math.max(0, Number(d.value) || 0), 0);
-  const cx = size / 2;
-  const rOuter = size / 2 - 2;
-  const rInner = rOuter * 0.56;
-  let angle = -Math.PI / 2;
-  const arcs = total > 0 ? items.map((d, i) => {
-    const v = Math.max(0, Number(d.value) || 0);
-    const slice = (v / total) * Math.PI * 2;
-    const a0 = angle;
-    const a1 = angle + slice;
-    angle = a1;
-    if (slice <= 0) return null;
-    // A single 100% slice cannot be drawn as one arc: draw two halves.
-    if (slice >= Math.PI * 2 - 1e-6) {
-      return (
-        <g key={d.key ?? i}>
-          <circle cx={cx} cy={cx} r={(rOuter + rInner) / 2} fill="none" stroke={colorOf(d, i)} strokeWidth={rOuter - rInner}>
-            <title>{`${d.label}: ${d.pctText ?? ''}`}</title>
-          </circle>
-        </g>
-      );
-    }
-    const large = slice > Math.PI ? 1 : 0;
-    const p = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)},${(cx + r * Math.sin(a)).toFixed(2)}`;
-    const dAttr = `M${p(rInner, a0)} L${p(rOuter, a0)} A${rOuter},${rOuter} 0 ${large} 1 ${p(rOuter, a1)} `
-      + `L${p(rInner, a1)} A${rInner},${rInner} 0 ${large} 0 ${p(rInner, a0)} Z`;
-    return (
-      <path key={d.key ?? i} d={dAttr} fill={colorOf(d, i)} stroke="var(--surface)" strokeWidth={1.5}>
-        <title>{`${d.label}: ${d.pctText ?? ''}`}</title>
-      </path>
-    );
-  }) : null;
-
-  return (
-    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img"
-      aria-label={`${centerValue ?? items.length} ${centerLabel.toLowerCase()}`} style={{ flexShrink: 0, display: 'block' }}>
-      {!arcs && <circle cx={cx} cy={cx} r={(rOuter + rInner) / 2} fill="none" stroke="var(--surface2)" strokeWidth={rOuter - rInner} />}
-      {arcs}
-      <text x={cx} y={cx + 2} textAnchor="middle" fontSize={size * 0.13} fontWeight={800} fill="var(--text)">
-        {centerValue ?? items.length}
-      </text>
-      <text x={cx} y={cx + size * 0.11} textAnchor="middle" fontSize={9} letterSpacing={0.9} fill="var(--muted)">
-        {centerLabel.toUpperCase()}
-      </text>
-    </svg>
-  );
-}
+ * variables only. Spend by supplier uses the chart kit's Donut. */
 
 /* ── Columns: spend by site, highest to lowest ─────────────────────── */
 export function SiteColumns({ items = [], formatValue = (v) => String(v), height = 210, color = 'var(--accent3)' }) {

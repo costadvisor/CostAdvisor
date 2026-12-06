@@ -2,23 +2,29 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
 import {
-  PageHeader, StatusBadge, KraljicBadge, EmptyState, ErrorState, LoadingPage, useApi, fmt,
+  PageHeader, Panel, StatusBadge, KraljicBadge, EmptyState, ErrorState, LoadingPage, useApi, fmt,
   KRALJIC_QUADRANTS, normalizeKraljicBadge,
 } from '../../components/intel';
+import { HBars } from '../../components/charts';
 import LandingSuggestions from './LandingSuggestions';
 import useUrlState from './useUrlState';
 import '../../styles/strategy.css';
+import '../../styles/j-category.css';
+import './strategy-r1.css';
+import { SPEND_NOTE } from '../../utils/currency';
 
 /* Strategy landing: the team's adopted strategy categories (one per playbook
- * the team started), then the playbooks its portfolio reaches but has not
- * started ("Suggested from your portfolio"). Data: GET /api/strategy/categories. */
+ * the team started) — spend by category as a chart, then the table — then
+ * the playbooks its portfolio reaches but has not started ("Suggested from
+ * the portfolio"). Restore round (R1): the staging page (4b5f765), with the
+ * later money definition. Data: GET /api/strategy/categories. */
 
 const NO_FILTERS = { family: '', status: '', kraljic: '', owner: '' };
 const DEFAULT_SORT = { sort: 'overdue' };
 
 const SORTS = [
   { id: 'overdue', label: 'Actions overdue (default)' },
-  { id: 'spend', label: 'Annual spend' },
+  { id: 'spend', label: 'Spend (last 4 quarters)' },
   { id: 'name', label: 'Name' },
   { id: 'updated', label: 'Last updated' },
 ];
@@ -63,7 +69,6 @@ export default function StrategyLandingPage() {
   const adopted = useMemo(() => data?.adopted || [], [data]);
   const suggested = data?.suggested || [];
   const currency = data?.currency || 'EUR';
-  const illustrative = !!data?.illustrative;
 
   const options = useMemo(() => ({
     families: uniq(adopted.map((r) => r.family)),
@@ -104,17 +109,12 @@ export default function StrategyLandingPage() {
   const header = (
     <PageHeader
       title="Strategy"
-      subtitle="Category strategies for the products in your portfolio, with their action plans."
-      actions={(illustrative || suggested.length > 0) ? (
-        <>
-          {illustrative && <span className="st-illus" title="This team's prices and volumes are made up for the demo">Illustrative demo data</span>}
-          {suggested.length > 0 && (
-            <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={toSuggestions}
-              title="Start a strategy from the playbooks your portfolio reaches">
-              + Add category
-            </button>
-          )}
-        </>
+      subtitle="Category strategies for the products in the portfolio, with their action plans."
+      actions={suggested.length > 0 ? (
+        <button type="button" className="ca-btn ca-btn-primary ca-btn-sm" onClick={toSuggestions}
+          title="Start a strategy from the playbooks the portfolio reaches">
+          + Add category
+        </button>
       ) : null}
     >
       {counts.length > 0 && (
@@ -143,13 +143,8 @@ export default function StrategyLandingPage() {
         {header}
         <EmptyState
           title="No strategy categories yet"
-          body="Strategy categories come from the products in your portfolio. Link a product to a catalogue product and the playbooks for its product line appear here."
-          action={(
-            <div className="ix-row" style={{ justifyContent: 'center' }}>
-              <Link className="ca-btn ca-btn-primary ca-btn-sm" to="/intelligence/products">Browse the catalogue</Link>
-              <Link className="ca-btn ca-btn-ghost ca-btn-sm" to="/products">Your products</Link>
-            </div>
-          )}
+          body="Strategy categories come from the products in the portfolio. Link a product to a catalogue product and the playbooks for its product line appear here."
+          action={<Link className="ca-btn ca-btn-primary ca-btn-sm" to="/intelligence/products">Browse the catalogue</Link>}
         />
       </div>
     );
@@ -158,6 +153,22 @@ export default function StrategyLandingPage() {
   return (
     <div className="ix-page ca-fade-in st-landing">
       {header}
+
+      {adopted.length > 1 && (
+        <Panel className="st-landing-chart" title="Spend by category"
+          caption={`Spend (last 4 quarters), in ${currency} · largest first`}>
+          <HBars
+            items={[...adopted].sort((a, b) => (b.annual_spend || 0) - (a.annual_spend || 0)).map((r) => ({
+              key: r.playbook_slug,
+              label: r.name,
+              sub: r.family,
+              value: r.annual_spend || 0,
+              display: `${fmt.money(r.annual_spend, r.currency || currency)} · ${fmt.plural(r.open_opportunities, 'open opportunity', 'open opportunities')}`,
+            }))}
+            labelWidth={220} color="var(--accent)"
+            onItemClick={(it) => open(it.key)} ariaLabel="Spend by category" />
+        </Panel>
+      )}
 
       {adopted.length > 0 && (
         <div className="st-filters" role="group" aria-label="Filter strategy categories">
@@ -204,8 +215,8 @@ export default function StrategyLandingPage() {
                   <th scope="col">Category</th>
                   <th scope="col">Status</th>
                   <th scope="col">Kraljic</th>
-                  <th scope="col" className="num" title="Annual spend">Spend (yr)</th>
-                  <th scope="col" className="num" title="Open opportunities">Open opps</th>
+                  <th scope="col" className="num" title={SPEND_NOTE}>Spend (last 4 quarters)</th>
+                  <th scope="col" className="num" title="Open opportunities: identified, under evaluation or approved">Open opps</th>
                   <th scope="col" className="num" title="Actions in progress">In progress</th>
                   <th scope="col" className="num" title="Actions overdue">Overdue</th>
                   <th scope="col">Owner</th>
@@ -225,7 +236,7 @@ export default function StrategyLandingPage() {
                           {r.name}
                         </Link>
                         <div className="ix-cell-sub" title={productsTitle(r)}>
-                          {n ? `${fmt.plural(n, 'product')}: ${productsTitle(r)}` : 'No products in your portfolio'}
+                          {n ? `${fmt.plural(n, 'product')}: ${productsTitle(r)}` : 'No product in the portfolio'}
                         </div>
                       </td>
                       <td><StatusBadge status={r.status} /></td>
@@ -247,17 +258,16 @@ export default function StrategyLandingPage() {
           </div>
           <div className="st-table-foot">
             <span>
-              Spend (yr): the latest 4 quarters with an actual price, per cost model, in {currency}.
+              Spend (last 4 quarters): what was paid over the last four quarters with a volume, per product line, in {currency}.
               {' '}Open opps: opportunities identified, under evaluation or approved.
             </span>
-            {illustrative && <span className="st-illus">Illustrative demo data</span>}
           </div>
         </div>
       ) : (
         <EmptyState
           variant="compact"
           title="No strategy started yet"
-          body="Start one from the suggestions below: each comes with the playbook's objectives, opportunities and market analysis."
+          body="Each suggestion below comes with the playbook's objectives, opportunities and market analysis."
         />
       )}
 

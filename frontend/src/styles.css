@@ -1,4 +1,18 @@
-@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&display=swap');
+/* ──────────────────────────────────────────────────────────────────────
+ * Shared styles: theme tokens, the shared `ca-` classes, the shared
+ * component set (`ui-`, components/ui/) and the two type-and-colour versions.
+ *
+ * Fonts load once, from index.html (Syne, Inter, JetBrains Mono, Space Grotesk).
+ *
+ * Type-and-colour versions (consolidation M2). <html> carries two attributes:
+ *   data-theme  = the person's theme (light / staminachem / default=Mint / amber)
+ *   data-design = the version picked in the design-version dock: "b" (default) or "a"
+ * Only the light themes change with the version:
+ *   A  today's fonts (mono body, Syne headings) on Paper
+ *   B  Inter body, mono only for figures and codes, Syne headings,
+ *      the StaminaChem palette, sentence-case controls and more white space
+ * Mint and Amber ignore data-design entirely.
+ * ──────────────────────────────────────────────────────────────────── */
 
 :root,
 [data-theme="default"] {
@@ -87,6 +101,39 @@
   /* Height of the sticky nav. Wide grids offset their sticky <thead> by this so
      the first rows don't slide under the nav bar. */
   --nav-h: 58px;
+
+  /* Type. Version A (and every dark theme) is today's type: mono body, Syne
+     headings. Version B swaps the body for Inter (see the B block below).
+     --font-mono is for figures, codes and tables of figures in every version. */
+  --font-body: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  --font-display: 'Syne', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  --text-body: 13px;
+  --leading-body: 1.5;
+
+  /* Controls and small labels: A keeps today's uppercase, letter-spaced
+     style; B writes them in sentence case. */
+  --ctl-case: uppercase;
+  --ctl-track: 0.5px;
+  --ctl-size: 11px;
+  --ctl-size-sm: 10px;
+  --label-case: uppercase;
+  --label-track: 0.8px;
+  --label-size: 10px;
+
+  /* Space. B is roomier. */
+  --page-pad-y: 36px;
+  --page-pad-x: 40px;
+  --card-pad: 24px;
+  --stack-gap: 16px;
+
+  /* Elevation: dark themes draw cards with borders only; the light themes
+     add a soft shadow so a white card reads on a white page. */
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --focus-ring: 0 0 0 3px var(--accent-dim);
+  --input-bg: var(--bg);
+  --input-border: var(--border);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -94,13 +141,19 @@
 body, #root {
   background: var(--bg);
   color: var(--text);
-  font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-body);
   min-height: 100vh;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
   display: flex;
   flex-direction: column;
 }
+
+/* Form controls take the page's type, not the browser's. */
+button, input, select, textarea { font-family: inherit; }
+
+/* Figures: mono, digits of equal width so columns line up. */
+.ca-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* Ensure root fills body */
 #root { flex: 1; }
@@ -121,7 +174,7 @@ body, #root {
   backdrop-filter: blur(12px);
 }
 .ca-logo {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-display);
   font-weight: 800; font-size: 16px;
   color: var(--accent);
   padding-right: 20px;
@@ -134,37 +187,48 @@ body, #root {
 .ca-logo span { color: var(--text); font-weight: 500; }
 .ca-tab {
   padding: 18px 18px;
-  font-size: 11px; font-weight: 500;
+  font-size: var(--ctl-size); font-weight: 500;
   cursor: pointer;
   color: var(--muted);
   border-bottom: 2px solid transparent;
-  transition: all .2s;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
+  transition: color .15s, border-color .15s;
+  letter-spacing: var(--ctl-track);
+  text-transform: var(--ctl-case);
   user-select: none;
+  white-space: nowrap;
 }
-.ca-tab:hover { color: var(--text-secondary); }
-.ca-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.ca-tab:hover { color: var(--text); }
+.ca-tab.active { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); font-weight: 600; }
+.ca-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 4px; }
 
 /* Layout */
-.ca-page { padding: 36px 40px; max-width: 1380px; margin: 0 auto; min-width: 0; }
+.ca-page { padding: var(--page-pad-y) var(--page-pad-x); max-width: 1380px; margin: 0 auto; min-width: 0; }
 @media (max-width: 900px) { .ca-page { padding: 24px 16px; } }
 
 /* Typography */
 .ca-h1 {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-display);
   font-size: 30px; font-weight: 800;
   letter-spacing: -0.5px;
-  margin-bottom: 4px;
+  line-height: 1.15;
+  margin-bottom: 6px;
+  overflow-wrap: break-word;
 }
 .ca-h2 {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-display);
   font-size: 17px; font-weight: 700;
+  line-height: 1.3;
   margin-bottom: 16px;
 }
 .ca-subtitle {
   color: var(--muted); font-size: 12px;
+  line-height: 1.6;
   margin-bottom: 32px; letter-spacing: 0.2px;
+  max-width: 80ch;
+}
+@media (max-width: 640px) {
+  .ca-h1 { font-size: 24px; letter-spacing: -0.3px; }
+  .ca-subtitle { margin-bottom: 24px; }
 }
 
 /* Cards */
@@ -172,57 +236,77 @@ body, #root {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 24px;
+  padding: var(--card-pad);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
 }
+@media (max-width: 640px) { .ca-card { padding: 18px 16px; } }
 .ca-card-title {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-display);
   font-size: 11px; font-weight: 700;
   color: var(--card-eyebrow);
   text-transform: uppercase;
   letter-spacing: 1.2px;
+  line-height: 1.35;
   margin-bottom: 18px;
 }
 
 /* Form */
 .ca-label {
-  font-size: 10px; color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.8px;
+  font-size: var(--label-size); color: var(--muted);
+  text-transform: var(--label-case); letter-spacing: var(--label-track);
   display: block; margin-bottom: 5px;
 }
 .ca-input, .ca-select {
   width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
   border-radius: 8px;
   padding: 9px 12px;
   color: var(--text);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-body);
   font-size: 12px;
+  line-height: 1.4;
   outline: none;
-  transition: border-color .2s;
+  transition: border-color .15s, box-shadow .15s;
 }
-.ca-input:focus, .ca-select:focus { border-color: var(--accent); }
+.ca-input::placeholder { color: var(--muted); opacity: 1; }
+.ca-input:hover:not(:disabled), .ca-select:hover:not(:disabled) { border-color: var(--border-light); }
+.ca-input:focus, .ca-select:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.ca-input:disabled, .ca-select:disabled { background: var(--surface2); color: var(--muted); cursor: not-allowed; }
 .ca-select option { background: var(--surface); }
+textarea.ca-input { resize: vertical; line-height: 1.55; }
 
 /* Buttons */
 .ca-btn {
   padding: 10px 22px;
   border-radius: 8px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px; font-weight: 500;
+  font-family: var(--font-body);
+  font-size: var(--ctl-size); font-weight: 500;
+  line-height: 1.3;
   cursor: pointer; border: none;
-  transition: all .15s;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  display: inline-flex; align-items: center; gap: 6px;
+  transition: background-color .15s, border-color .15s, color .15s, opacity .15s, transform .15s, box-shadow .15s;
+  letter-spacing: var(--ctl-track);
+  text-transform: var(--ctl-case);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   /* <a class="ca-btn"> download links inherit the UA underline otherwise, so a
      link-as-button renders underlined next to an identical <button> that doesn't. */
   text-decoration: none;
 }
 /* There was no :disabled rule at all — a disabled button was pixel-identical to
-   an enabled one, so "Add"/"Analyze" looked broken rather than not-yet-usable. */
-.ca-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.ca-btn:disabled:hover { transform: none; opacity: 0.45; }
+   an enabled one, so "Add"/"Analyze" looked broken rather than not-yet-usable.
+   Fading alone still left a disabled primary mint-filled, reading as the next
+   step; a disabled button of any kind now drops its accent for a muted fill.
+   The :hover rule repeats it so the primary/ghost hover rules (declared later)
+   cannot bring the accent back. */
+.ca-btn:disabled,
+.ca-btn:disabled:hover {
+  background: var(--surface2); color: var(--muted);
+  /* an inset outline, not a border: enabling a borderless button must not
+     shift it by a pixel */
+  border-color: var(--border); box-shadow: inset 0 0 0 1px var(--border);
+  opacity: 0.75; transform: none; cursor: not-allowed;
+}
 .ca-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* `--accent-fill` / `--*-ink` are contrast twins a theme may declare (only
    StaminaChem does): a deeper accent for a filled button under white text,
@@ -232,9 +316,11 @@ body, #root {
 .ca-btn-primary:hover { opacity: 0.88; transform: translateY(-1px); background: var(--accent-fill-hover, var(--accent-fill, var(--accent))); }
 .ca-btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
 .ca-btn-ghost:hover { border-color: var(--accent); color: var(--accent-ink, var(--accent)); }
-.ca-btn-danger { background: transparent; border: 1px solid var(--accent2); color: var(--accent2-ink, var(--accent2)); font-size: 10px; padding: 4px 10px; }
+.ca-btn-danger { background: transparent; border: 1px solid var(--accent2); color: var(--accent2-ink, var(--accent2)); font-size: var(--ctl-size-sm); padding: 4px 10px; }
 .ca-btn-danger:hover { background: var(--accent2-ink, var(--accent2)); color: var(--on-danger); }
-.ca-btn-sm { font-size: 10px; padding: 6px 14px; }
+.ca-btn-sm { font-size: var(--ctl-size-sm); padding: 6px 14px; }
+/* A label that wraps stays centred. */
+.ca-btn { text-align: center; }
 
 /* Inline link-styled button. Used 15 times across 6 files but never defined, so
    every one rendered as a raw browser <button>: outset border, #f0f0f0 fill,
@@ -253,6 +339,19 @@ body, #root {
 }
 .ca-btn-link:hover { color: var(--accent-ink, var(--accent)); }
 .ca-btn-link:focus-visible { outline: 2px solid var(--accent4); outline-offset: 2px; border-radius: 2px; }
+
+/* Links: one style, from the theme tokens, the same as .ca-btn-link. A link
+   with no class of its own rendered in the browser's default blue beside the
+   themed ones. :where() keeps these rules at zero specificity, so any link
+   class (buttons, tabs, cards, crumbs) still sets its own look. */
+:where(a) {
+  color: var(--accent4-ink, var(--accent4));
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 2px;
+}
+:where(a:hover) { color: var(--accent-ink, var(--accent)); text-decoration-color: currentColor; }
+:where(a:focus-visible) { outline: 2px solid var(--accent4); outline-offset: 2px; border-radius: 2px; }
 
 /* Dropdown menu — the app's first shared menu primitive. Every other dropdown
    is still hand-rolled inline; they can adopt these classes as they're touched.
@@ -282,7 +381,7 @@ body, #root {
   width: 100%; box-sizing: border-box; text-align: left;
   background: transparent; border: none; cursor: pointer;
   padding: 8px 10px; border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-body);
   font-size: 11px; color: var(--text); text-decoration: none;
 }
 .ca-menu-item:hover { background: var(--surface2); }
@@ -293,14 +392,15 @@ body, #root {
 /* Badge */
 .ca-badge {
   display: inline-block; padding: 3px 10px; border-radius: 20px;
-  font-size: 10px; font-weight: 500;
-  text-transform: uppercase; letter-spacing: 0.5px;
+  font-size: var(--ctl-size-sm); font-weight: 500; line-height: 1.4;
+  text-transform: var(--ctl-case); letter-spacing: var(--ctl-track);
+  white-space: nowrap;
 }
 
 /* Tables */
 .ca-table { width: 100%; border-collapse: collapse; }
 .ca-table th {
-  font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px;
+  font-size: var(--label-size); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--muted); padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left; font-weight: 500;
@@ -339,7 +439,11 @@ body, #root {
   padding: 9px 10px;
   border-bottom: 1px solid var(--row-divider);
   font-size: 12px;
+  vertical-align: middle;
 }
+/* Right-aligned cells hold figures: equal-width digits so they line up. */
+.ca-table td.right { font-variant-numeric: tabular-nums; }
+.ca-table tbody tr:last-child td { border-bottom: none; }
 .ca-table tr:hover td { background: var(--row-stripe); }
 .ca-table th.center, .ca-table td.center { text-align: center; }
 .ca-table th.right, .ca-table td.right { text-align: right; }
@@ -398,7 +502,7 @@ body, #root {
   padding: 26px;
 }
 .ca-result-big {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-display);
   font-size: 44px; font-weight: 800;
   color: var(--accent); line-height: 1;
 }
@@ -414,15 +518,20 @@ body, #root {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  min-width: 0;
 }
 .ca-metric-val {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-display);
   font-size: 22px; font-weight: 700;
-  margin-bottom: 2px;
+  line-height: 1.15;
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
 }
 .ca-metric-lbl {
-  font-size: 10px; color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.8px;
+  font-size: var(--label-size); color: var(--muted);
+  text-transform: var(--label-case); letter-spacing: var(--label-track);
+  line-height: 1.4;
 }
 
 /* Separator */
@@ -433,6 +542,22 @@ body, #root {
 /* A full-page table grows with the page: the 440px cap above is for drawers and
    cards, and on a page it hid most rows behind a second scrollbar. */
 .ca-scroll-x--full { max-height: none; overflow-y: visible; }
+/* A table never widens the page (consolidation fix round).
+ * 1. Every sideways-scrolling box is the containing block of what it holds.
+ *    Screen-reader-only text (.ca-sr-only, position: absolute) inside a wide
+ *    table otherwise belongs to a box further up, escapes the scroll and makes
+ *    the whole page scroll sideways on a phone. One rule for every wrapper,
+ *    including the inline `overflowX: 'auto'` ones.
+ * 2. Up to 900px, a card that holds a table directly, with no scroll box of
+ *    its own, scrolls it inside the card. Only on narrow screens, so a wide
+ *    card's popovers are never clipped on a desktop. Sticky-header grids opt
+ *    out: they need no scroll box between them and the page. */
+.ca-scroll-x, .ca-grid-scroll, .jl-table-scroll, .ix-table-wrap, .jm-table-wrap,
+.ixr-table-scroll, html .ui-table-wrap,
+div[style*="overflow-x: auto"], div[style*="overflow-x:auto"] { position: relative; }
+@media (max-width: 900px) {
+  .ca-card:has(> .ca-table:not(.ca-table-sticky)) { overflow-x: auto; position: relative; }
+}
 /* Vertical rule between two filter groups; on a phone the groups wrap onto
    their own rows and the rule would stand alone. */
 .ca-filter-divider { width: 1px; height: 24px; background: var(--border); margin: 0 2px; }
@@ -445,7 +570,8 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
 .ca-tag {
   font-size: 10px; background: var(--surface2);
   border: 1px solid var(--border); border-radius: 4px;
-  padding: 2px 8px; color: var(--muted);
+  padding: 2px 8px; color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 /* Animations */
@@ -473,9 +599,9 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
 
 /* Modal */
 .ca-modal-backdrop { position:fixed; inset:0; background:var(--backdrop); z-index:200; display:flex; align-items:center; justify-content:center; }
-.ca-modal { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); max-height:80vh; overflow-y:auto; }
-.ca-modal-header { display:flex; justify-content:space-between; align-items:center; padding:18px 22px; border-bottom:1px solid var(--border); }
-.ca-modal-title { font-family:'Syne',sans-serif; font-weight:700; font-size:15px; }
+.ca-modal { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); max-height:80vh; overflow-y:auto; box-shadow: var(--shadow-popover); max-width: calc(100vw - 24px); }
+.ca-modal-header { display:flex; justify-content:space-between; align-items:center; gap: 12px; padding:18px 22px; border-bottom:1px solid var(--border); }
+.ca-modal-title { font-family:var(--font-display); font-weight:700; font-size:15px; line-height: 1.3; }
 .ca-modal-close { background:none; border:none; color:var(--muted); cursor:pointer; font-size:20px; line-height:1; padding:4px; }
 .ca-modal-close:hover { color:var(--text); }
 .ca-modal-body { padding:22px; }
@@ -506,6 +632,291 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
 .idx-chevron { cursor:pointer; color:var(--muted); transition:transform .2s, color .2s; display:inline-block; font-size:10px; user-select:none; }
 .idx-chevron:hover { color:var(--text-secondary); }
 .idx-chevron.open { transform:rotate(90deg); }
+
+/* ══ Shared component set (components/ui) ════════════════════════════
+ * PageHeader · Card · Table · Chip · Tabs · EmptyState · NextStep · Stat.
+ * Tokens only, so all four themes and both versions apply.
+ *
+ * Specificity: every rule is written `html .ui-…` (one element + one class).
+ * That outranks the single-class rules of the older stylesheets (intel.css's
+ * .ix-panel, j-market.css's .jm-next), which the wrappers still emit for
+ * compatibility, while a page's own two-class tweaks (.st-landing
+ * .ix-page-header, .st-sheet > .ix-panel-body) still win over the shared look. */
+
+/* Type and size steps the components share; version B moves them below. */
+:root {
+  --display-weight: 800;
+  --title-size: 28px;
+  --card-title-size: 11px;
+  --card-title-case: uppercase;
+  --card-title-track: 1.2px;
+  --card-head-pad: 12px 18px 11px;
+  --card-body-pad: 16px 18px;
+  --eyebrow-size: 10px;
+  --small-size: 11px;
+  --body-small: 12px;
+}
+
+/* PageHeader: the question, then its answer. */
+html .ui-page-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 14px 24px; flex-wrap: wrap; margin-bottom: 24px;
+}
+html .ui-page-header-main { min-width: 0; flex: 1 1 360px; }
+html .ui-eyebrow {
+  font-size: var(--eyebrow-size); font-weight: 600; letter-spacing: 1px;
+  text-transform: uppercase; color: var(--card-eyebrow); margin-bottom: 6px; line-height: 1.4;
+}
+html .ui-page-title {
+  font-family: var(--font-display); font-size: var(--title-size); font-weight: var(--display-weight);
+  letter-spacing: -0.4px; line-height: 1.15; color: var(--text); margin: 0; overflow-wrap: break-word;
+}
+html .ui-page-answer {
+  font-size: calc(var(--text-body) + 2px); line-height: 1.5; color: var(--text-secondary);
+  margin-top: 8px; max-width: 78ch;
+}
+html .ui-page-meta {
+  font-size: var(--small-size); color: var(--muted); margin-top: 8px; letter-spacing: 0; line-height: 1.5;
+}
+html .ui-dot-sep { margin: 0 7px; opacity: .6; }
+html .ui-page-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  html .ui-page-header { margin-bottom: 18px; }
+  html .ui-page-title { font-size: calc(var(--title-size) - 5px); }
+  html .ui-page-header-main { flex-basis: 100%; }
+}
+
+/* Card */
+html .ui-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-card); min-width: 0;
+}
+html .ui-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  padding: var(--card-head-pad); border-bottom: 1px solid var(--border);
+}
+html .ui-card.is-collapsed .ui-card-head { border-bottom-color: transparent; }
+html .ui-card-title {
+  font-family: var(--font-display); font-size: var(--card-title-size); font-weight: 700;
+  letter-spacing: var(--card-title-track); text-transform: var(--card-title-case); line-height: 1.35;
+  color: var(--text); margin: 0; display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+html .ui-card-headright { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+html .ui-card-caption { font-size: var(--small-size); color: var(--muted); text-align: right; line-height: 1.4; }
+html .ui-card-toggle {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  background: none; border: none; padding: 0; cursor: pointer; text-align: left; color: inherit;
+  font: inherit; letter-spacing: inherit; text-transform: inherit;
+}
+html .ui-card-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+html .ui-chev { font-size: 9px; color: var(--muted); transition: transform .15s; }
+html .ui-card-toggle[aria-expanded="false"] .ui-chev { transform: rotate(-90deg); }
+html .ui-card-body { padding: var(--card-body-pad); min-width: 0; }
+html .ui-card-body.flush { padding: 0; }
+html .ui-card-foot {
+  padding: 10px 18px; border-top: 1px solid var(--border);
+  font-size: var(--small-size); line-height: 1.5; color: var(--muted);
+}
+html .ui-card.tone-good { border-left: 3px solid var(--accent); }
+html .ui-card.tone-warn { border-left: 3px solid var(--accent3); }
+html .ui-card.tone-bad { border-left: 3px solid var(--accent2); }
+html .ui-card.tone-info { border-left: 3px solid var(--accent4); }
+html .ui-card.tone-accent { border-left: 3px solid var(--accent); }
+@media (max-width: 640px) {
+  html .ui-card-head { padding: 12px 14px 11px; }
+  html .ui-card-body { padding: 14px; }
+  html .ui-card-body.flush { padding: 0; }
+  html .ui-card-foot { padding: 10px 14px; }
+}
+
+/* Table */
+html .ui-table-wrap { width: 100%; overflow-x: auto; }
+html .ui-table { width: 100%; border-collapse: collapse; font-size: var(--body-small); }
+html .ui-table-caption { caption-side: top; text-align: left; font-size: var(--small-size); color: var(--muted); padding: 0 0 8px; }
+html .ui-table th {
+  font-size: var(--label-size); font-weight: 500; text-transform: var(--label-case); letter-spacing: var(--label-track);
+  color: var(--muted); text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border);
+  background: var(--surface); white-space: nowrap;
+}
+html .ui-table.is-sticky th { position: sticky; top: 0; z-index: 1; }
+html .ui-table td {
+  padding: 10px 12px; border-bottom: 1px solid var(--row-divider); color: var(--text); vertical-align: middle;
+}
+html .ui-table tbody tr:last-child td { border-bottom: none; }
+html .ui-table.is-dense td { padding: 6px 12px; }
+html .ui-table .is-right { text-align: right; }
+html .ui-table .is-center { text-align: center; }
+html .ui-table .is-num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html .ui-table td.is-num { font-size: calc(var(--body-small) - 0.5px); }
+html .ui-table tr.is-clickable { cursor: pointer; }
+html .ui-table tbody tr:hover td { background: var(--row-stripe); }
+html .ui-table tr.is-clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+html .ui-table tr.is-clickable:focus:not(:focus-visible) { outline: none; }
+
+/* Chip */
+html .ui-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: inherit; font-size: var(--small-size); font-weight: 600; line-height: 1.4;
+  padding: 2px 9px; border-radius: 999px; border: 1px solid transparent;
+  text-transform: none; letter-spacing: 0; white-space: nowrap; vertical-align: middle;
+  background: var(--neutral-bg); color: var(--text-secondary);
+}
+html .ui-chip.is-sm { font-size: calc(var(--small-size) - 1px); padding: 1px 7px; }
+html .ui-chip.is-lg { font-size: calc(var(--small-size) + 1.5px); padding: 4px 12px; }
+html .ui-chip.is-upper { text-transform: uppercase; letter-spacing: .6px; font-size: calc(var(--small-size) - 1.5px); }
+html .ui-chip.tone-neutral { background: var(--neutral-bg); color: var(--text-secondary); border-color: var(--border); }
+html .ui-chip.tone-good { background: var(--success-bg); color: var(--accent-ink, var(--accent)); }
+html .ui-chip.tone-warn { background: var(--warn-bg); color: var(--accent3-ink, var(--accent3)); }
+html .ui-chip.tone-bad { background: var(--danger-bg); color: var(--accent2-ink, var(--accent2)); }
+html .ui-chip.tone-info { background: var(--info-bg); color: var(--accent4-ink, var(--accent4)); }
+html .ui-chip.tone-accent { background: var(--accent-dim); color: var(--accent-ink, var(--accent)); }
+html .ui-chip.is-outline { background: transparent; border-color: currentColor; }
+html .ui-chip.tone-neutral.is-outline { border-color: var(--border-light); }
+html .ui-chip.is-solid.tone-good, html .ui-chip.is-solid.tone-accent { background: var(--accent-fill, var(--accent)); color: var(--on-accent); }
+html .ui-chip.is-solid.tone-bad { background: var(--accent2-ink, var(--accent2)); color: var(--on-danger); }
+html .ui-chip.is-solid.tone-neutral { background: var(--text-secondary); color: var(--surface); }
+html .ui-chip.is-struck { text-decoration: line-through; }
+html .ui-chip-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
+html .ui-chip.is-button { cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
+html .ui-chip.is-button:hover { border-color: var(--accent); }
+html .ui-chip.is-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html .ui-chip.is-button.is-selected {
+  background: var(--accent-dim); color: var(--accent-ink, var(--accent)); border-color: var(--accent);
+}
+
+/* Tabs: 'line' (default) and 'pills' (a segmented switch for views). */
+html .ui-tabs {
+  display: flex; gap: 2px; border-bottom: 1px solid var(--border);
+  overflow-x: auto; scrollbar-width: none; max-width: 100%;
+}
+html .ui-tabs::-webkit-scrollbar { display: none; }
+html .ui-tab {
+  position: relative; flex-shrink: 0;
+  background: none; border: none; border-bottom: 2px solid transparent;
+  padding: 10px 14px 9px; margin-bottom: -1px;
+  font-family: inherit; font-size: var(--ctl-size); font-weight: 500;
+  letter-spacing: var(--ctl-track); text-transform: var(--ctl-case);
+  color: var(--muted); cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+html .ui-tab:hover { color: var(--text); }
+html .ui-tab[aria-selected="true"] { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); font-weight: 600; }
+html .ui-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 4px; }
+html .ui-tab:disabled { opacity: .4; cursor: not-allowed; }
+html .ui-tab-count {
+  font-size: 10px; font-weight: 700; letter-spacing: 0; padding: 1px 7px; border-radius: 9px;
+  background: var(--surface2); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+html .ui-tab[aria-selected="true"] .ui-tab-count { background: var(--accent-dim); color: var(--accent-ink, var(--accent)); }
+html .ui-tabs.is-pills {
+  display: inline-flex; border-bottom: none; gap: 4px; padding: 4px;
+  background: var(--surface2); border-radius: 10px; border: 1px solid var(--border);
+}
+html .ui-tabs.is-pills .ui-tab { border-bottom: none; margin-bottom: 0; border-radius: 7px; padding: 6px 12px; }
+html .ui-tabs.is-pills .ui-tab[aria-selected="true"] {
+  background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .08);
+}
+html .ui-tabpanel:focus-visible { outline: none; }
+
+/* EmptyState: what is missing, and what to do. */
+html .ui-empty {
+  text-align: center; padding: 40px 24px;
+  border: 1px dashed var(--border-light); border-radius: var(--radius-lg);
+  background: var(--neutral-bg-soft); color: var(--muted);
+}
+html .ui-empty.compact { padding: 18px 16px; border-style: solid; border-color: var(--border); border-radius: var(--radius); }
+html .ui-empty.bare { border: none; background: none; padding: 20px 8px; }
+html .ui-empty-icon { font-size: 22px; line-height: 1; margin-bottom: 10px; opacity: .7; }
+html .ui-empty-title {
+  font-family: var(--font-display); font-size: 15px; font-weight: 700; line-height: 1.35;
+  color: var(--text); margin-bottom: 6px;
+}
+html .ui-empty.compact .ui-empty-title { font-size: 13px; }
+html .ui-empty-body {
+  font-size: var(--body-small); line-height: 1.6; max-width: 58ch; margin: 0 auto; color: var(--text-secondary);
+}
+html .ui-empty-action { margin-top: 16px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+html .ui-error { color: var(--accent2-ink, var(--accent2)); }
+
+/* NextStep: one clear next step at the foot of a page. The colour follows the
+   page's journey colour (--jc) where the page sets one. */
+html .ui-next {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap;
+  margin-top: 28px; padding: 18px 22px;
+  border: 1px solid color-mix(in srgb, var(--jc, var(--accent)) 30%, var(--border));
+  border-left: 4px solid var(--jc, var(--accent));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--jc, var(--accent)) 5%, var(--surface));
+  box-shadow: var(--shadow-card);
+}
+html .ui-next-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 260px; }
+html .ui-next-step {
+  font-size: var(--eyebrow-size); font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+  color: var(--jc, var(--accent-ink, var(--accent)));
+}
+html .ui-next-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--text); }
+html .ui-next-sub { font-size: var(--body-small); line-height: 1.5; color: var(--text-secondary); }
+html .ui-next-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 640px) {
+  html .ui-next { padding: 16px; }
+  html .ui-next-acts, html .ui-next-acts > .ca-btn { width: 100%; }
+}
+
+/* Stat: label, figure, what it means. */
+html .ui-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+html .ui-stats.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html .ui-stats.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html .ui-stats.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 640px) {
+  html .ui-stats.cols-3, html .ui-stats.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+html .ui-stat {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 14px; min-width: 0;
+}
+html .ui-stat-label {
+  font-size: var(--label-size); font-weight: 600; letter-spacing: var(--label-track);
+  text-transform: var(--label-case); color: var(--muted); margin-bottom: 5px; line-height: 1.35;
+}
+html .ui-stat-value {
+  font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.15;
+  color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+html .ui-stat.is-large .ui-stat-value { font-size: 28px; }
+html .ui-stat-note { font-size: var(--small-size); color: var(--muted); margin-top: 5px; line-height: 1.45; }
+html .ui-stat.tone-good .ui-stat-value { color: var(--accent-ink, var(--accent)); }
+html .ui-stat.tone-bad .ui-stat-value { color: var(--accent2-ink, var(--accent2)); }
+html .ui-stat.tone-warn .ui-stat-value { color: var(--accent3-ink, var(--accent3)); }
+html .ui-stat.tone-info .ui-stat-value { color: var(--accent4-ink, var(--accent4)); }
+
+/* Chart kit (components/charts): frame, tooltip, legend, meters. */
+html .ui-chart { position: relative; width: 100%; min-width: 0; }
+html .ui-chart svg { overflow: visible; }
+html .ui-chart-empty { color: var(--muted); font-size: var(--body-small); padding: 24px 16px; text-align: center; }
+html .ui-chart-tip {
+  position: absolute; z-index: 5; pointer-events: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-popover); padding: 7px 10px;
+  font-size: var(--small-size); line-height: 1.45; color: var(--text); white-space: nowrap;
+}
+html .ui-chart-tip-title { font-weight: 600; margin-bottom: 3px; color: var(--text); }
+html .ui-chart-tip-row { display: flex; align-items: center; gap: 6px; }
+html .ui-chart-tip-row .lbl { color: var(--text-secondary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html .ui-chart-tip-row .val, html .ui-chart-tip .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+html .ui-chart-tip .up { color: var(--accent2-ink, var(--accent2)); }
+html .ui-chart-tip .down { color: var(--accent-ink, var(--accent)); }
+html .ui-chart-tip .muted { color: var(--muted); }
+html .ui-chart-swatch { width: 10px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+html .ui-chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: var(--small-size); color: var(--text-secondary); }
+html .ui-chart-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+html .ui-chart-key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--key); }
+html .ui-chart-key.dashed { border-top-style: dashed; }
+html .ui-chart-key.bar { height: 9px; border: none; background: var(--key); opacity: .75; border-radius: 2px; width: 10px; }
+html .ui-chart-note { font-size: var(--small-size); color: var(--muted); margin-top: 4px; }
+html .ui-chart-ranges { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+html .ui-meter { background: var(--surface2); border-radius: 4px; overflow: hidden; display: flex; }
+html .ui-meter-fill { height: 100%; border-radius: 4px; }
+html .ui-meter.is-stacked .ui-meter-fill { border-radius: 0; }
 
 /* === Theme: Light === */
 [data-theme="light"] {
@@ -576,6 +987,17 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
   --pie-7: #2faa86;
   --pie-8: #2a8a8a;
   --pie-9: #c45e3a;
+}
+
+/* === Light themes (Paper and StaminaChem), both versions ===
+   A white card on a near-white page needs a soft shadow, inputs read as
+   white fields, and the focus ring is a tint rather than a hard outline. */
+[data-theme="light"],
+[data-theme="staminachem"] {
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .05);
+  --shadow-card-hover: 0 2px 4px rgba(16, 24, 40, .05), 0 6px 16px rgba(16, 24, 40, .07);
+  --input-bg: var(--surface);
+  --input-border: var(--border-light);
 }
 
 /* === Theme: Amber === */
@@ -649,8 +1071,11 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
   --pie-9: #f0c989;
 }
 
-/* === Theme: StaminaChem === */
-[data-theme="staminachem"] {
+/* === Theme: StaminaChem ===
+   Also version B's palette: a person on Paper sees these colours when the
+   design version is B (the selector below outranks [data-theme="light"]). */
+[data-theme="staminachem"],
+:root[data-design="b"][data-theme="light"] {
   --bg: #f5f7fa;
   --surface: #ffffff;
   --surface2: #eef2f6;
@@ -685,6 +1110,9 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
   --accent2-ink: #bb3434;
   --accent3-ink: #8a5a00;
   --accent4-ink: #1a6e90;
+  /* intel.css gives StaminaChem this slate for the non-critical Kraljic tag
+     (4.5:1); version B on Paper takes it too. */
+  --kq-noncritical-fg: #56657a;
 
   --success-bg: rgba(0,169,157,.10);
   --success-bg-soft: rgba(0,169,157,.04);
@@ -731,6 +1159,96 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
   --pie-9: #c45e3a;
 }
 
+/* === Version B (light themes only) ===================================
+   Inter for reading, mono only for figures and codes, Syne kept for
+   headings, sentence-case controls, more room. The two-attribute prefix
+   keeps every rule off Mint and Amber, and outranks the page stylesheets'
+   single-class rules where B has to win. */
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) {
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --text-body: 14px;
+  --leading-body: 1.55;
+  --ctl-case: none;
+  --ctl-track: 0;
+  --ctl-size: 13px;
+  --ctl-size-sm: 12px;
+  --label-case: none;
+  --label-track: 0;
+  --label-size: 12px;
+  --page-pad-y: 44px;
+  --page-pad-x: 48px;
+  --card-pad: 28px;
+  --stack-gap: 20px;
+  --display-weight: 700;
+  --card-title-size: 15px;
+  --card-title-case: none;
+  --card-title-track: -0.1px;
+  --card-head-pad: 16px 22px 14px;
+  --card-body-pad: 20px 22px;
+  --eyebrow-size: 11px;
+  --small-size: 12px;
+  --body-small: 13px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-h1 {
+  font-weight: 700; letter-spacing: -0.6px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-subtitle {
+  font-size: 14px; color: var(--text-secondary); letter-spacing: 0;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-card-title {
+  font-size: 15px; color: var(--text); text-transform: none; letter-spacing: -0.1px;
+  margin-bottom: 14px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-btn {
+  padding: 9px 16px; font-weight: 600;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-btn-sm {
+  padding: 6px 12px; font-weight: 500;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-btn-danger {
+  padding: 5px 12px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-input,
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-select {
+  font-size: 13.5px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-label {
+  color: var(--muted); font-weight: 500;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-table th {
+  font-weight: 500; color: var(--muted); padding: 10px 12px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-table td {
+  font-size: 13px; padding: 11px 12px;
+}
+/* On a phone the roomier cells would squeeze the columns: back to tight. */
+@media (max-width: 640px) {
+  :root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-table th,
+  :root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-table td {
+    padding: 8px 8px;
+  }
+}
+/* Tables of figures: right-aligned cells are figures, so they go mono. */
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-table td.right {
+  font-family: var(--font-mono); font-size: 12px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-metric-val {
+  font-weight: 700;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-menu-item {
+  font-size: 13px;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-menu-label {
+  font-size: 11px; text-transform: none; letter-spacing: 0;
+}
+:root[data-design="b"]:is([data-theme="light"], [data-theme="staminachem"]) .ca-tag {
+  font-family: var(--font-mono);
+}
+
 /* @page must be outside @media print for reliable cross-browser support */
 @page {
   size: A4 portrait;
@@ -772,7 +1290,8 @@ input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
     border-left-color: #111 !important;
     border-left-width: 3px !important;
   }
-  :root {
+  :root,
+  :root[data-design][data-theme] {
     --accent: #0a7c42;
     --accent2: #c0392b;
     --accent3: #b8860b;

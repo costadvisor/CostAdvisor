@@ -1,46 +1,102 @@
 import { useState, useEffect, Fragment, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { useAuth } from '../AuthContext';
 import { useConfirm } from '../components/ConfirmDialog';
 import { useEscapeKey } from '../components/Modal';
 import RoleBadge from '../components/RoleBadge';
 import ProviderCredentialsSection from '../components/ProviderCredentialsSection';
+import NoTeamChoice from '../components/journeys/NoTeamChoice';
+import { useTeamStart } from '../components/journeys/teamStart';
+import '../styles/j-onboarding.css';
 
+/* Team — settings for the active team, not a landing page (journeys build).
+ * The home is /home; this page is where an owner or admin manages people,
+ * invites, roles and data sources. Someone with no team gets the two ways in
+ * (sample company or own team) instead of an empty table. Other teams are a
+ * side list to switch to. ?tab=members|requests|activity|settings ("teams",
+ * the old default, still opens Members). */
 export default function Team() {
-  const { pendingInviteCount } = useAuth();
+  const { pendingInviteCount, teams, activeTeamId, user, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const VALID_TABS = ['teams', 'requests', 'activity', 'settings'];
+  const VALID_TABS = ['members', 'requests', 'activity', 'settings'];
   // The tab lives in the URL, so Back returns to the previous tab and a reload
   // or a shared link keeps it. The default tab keeps the URL bare.
-  const tab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'teams';
-  const setTab = (t) => setSearchParams(t === 'teams' ? {} : { tab: t });
+  const raw = searchParams.get('tab');
+  const tab = VALID_TABS.includes(raw) ? raw : 'members';
+  const setTab = (t) => setSearchParams(t === 'members' ? {} : { tab: t });
+  const team = teams.find((t) => t.id === activeTeamId);
 
+  if (!team) {
+    return (
+      <div className="ca-page ca-fade-in" style={{ maxWidth: 1040 }}>
+        <div className="jteam-eyebrow">Team</div>
+        <div className="ca-h1">No team yet</div>
+        <p className="ca-subtitle" style={{ maxWidth: '72ch' }}>
+          A team holds products, suppliers, prices and plans, shared with colleagues.
+        </p>
+        <NoTeamChoice />
+        {(pendingInviteCount > 0 || tab === 'requests') && (
+          <div style={{ marginTop: 28 }}>
+            <div className="ca-h2" style={{ marginBottom: 12 }}>Invites</div>
+            <RequestsTab />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const canManage = team.role === 'owner' || team.role === 'admin' || user?.is_super_admin;
   const TAB_LABELS = {
-    teams: 'Teams',
+    members: 'Members',
     requests: pendingInviteCount > 0 ? `Requests (${pendingInviteCount})` : 'Requests',
-    activity: 'Activity Log',
-    settings: 'Settings',
+    activity: 'Activity log',
+    settings: 'Roles & data sources',
   };
+  const tabs = VALID_TABS.filter((t) => t !== 'settings' || canManage);
 
   return (
     <div className="ca-page ca-fade-in">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <div className="ca-h1">Team</div>
+      <div className="jteam-head">
+        <div>
+          <div className="jteam-eyebrow">Team settings</div>
+          <div className="ca-h1" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {team.name} <RoleBadge role={team.role} />
+          </div>
+          <p className="ca-subtitle" style={{ margin: 0 }}>
+            Members, invites, roles and data sources. Journey and menu: <Link to="/profile" style={{ color: 'var(--accent)' }}>Profile</Link>.
+          </p>
+        </div>
       </div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        {VALID_TABS.map(t => (
-          <button key={t} className={`ca-btn ${tab === t ? 'ca-btn-primary' : 'ca-btn-ghost'}`}
-            onClick={() => setTab(t)}>
+      <div className="jteam-tabs" role="tablist" aria-label="Team settings">
+        {tabs.map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} className={`jteam-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
           </button>
         ))}
       </div>
 
-      {tab === 'teams' && <TeamsTab />}
-      {tab === 'requests' && <RequestsTab />}
-      {tab === 'activity' && <ActivityTab />}
-      {tab === 'settings' && <SettingsTab />}
+      <div className="jteam-layout">
+        <div style={{ minWidth: 0 }}>
+          {tab === 'members' && (
+            <div className="ca-card" style={{ padding: 0 }}>
+              <TeamManagePanel
+                key={team.id}
+                teamId={team.id}
+                teamName={team.name}
+                userRole={team.role}
+                currentUserId={user?.id}
+                onRefresh={refreshUser}
+                onClose={() => {}}
+              />
+            </div>
+          )}
+          {tab === 'requests' && <RequestsTab />}
+          {tab === 'activity' && <ActivityTab />}
+          {tab === 'settings' && <SettingsTab />}
+        </div>
+        <YourTeamsCard />
+      </div>
     </div>
   );
 }
@@ -93,13 +149,13 @@ function CreateTeamModal({ onClose, onCreated }) {
 
   return (
     <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 300,
+      position: 'fixed', inset: 0, background: 'var(--backdrop)', zIndex: 300,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
     }} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="ca-card" role="dialog" aria-modal="true" aria-label="Create New Team"
+      <div className="ca-card" role="dialog" aria-modal="true" aria-label="New team"
         style={{ width: 480, maxWidth: '92vw', padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Create New Team</div>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>New team</div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: 'var(--muted)', lineHeight: 1 }}>×</button>
         </div>
 
@@ -114,7 +170,7 @@ function CreateTeamModal({ onClose, onCreated }) {
           style={{ marginBottom: 20 }}
         />
 
-        <label className="ca-label" style={{ marginBottom: 6, display: 'block' }}>Add Members <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(optional)</span></label>
+        <label className="ca-label" style={{ marginBottom: 6, display: 'block' }}>Add members <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(optional)</span></label>
         <p style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10, marginTop: 0 }}>
           You are the owner by default. Add others now or later from the Manage panel.
         </p>
@@ -151,7 +207,7 @@ function CreateTeamModal({ onClose, onCreated }) {
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24 }}>
           <button className="ca-btn ca-btn-ghost" onClick={onClose}>Cancel</button>
           <button className="ca-btn ca-btn-primary" onClick={handleCreate} disabled={loading}>
-            {loading ? 'Creating…' : 'Create Team'}
+            {loading ? 'Creating…' : 'Create team'}
           </button>
         </div>
       </div>
@@ -190,13 +246,13 @@ function AddMembersModal({ teamId, onClose, onDone }) {
 
   return (
     <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 300,
+      position: 'fixed', inset: 0, background: 'var(--backdrop)', zIndex: 300,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
     }} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="ca-card" role="dialog" aria-modal="true" aria-label="Add Members"
+      <div className="ca-card" role="dialog" aria-modal="true" aria-label="Add members"
         style={{ width: 480, maxWidth: '92vw', padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Add Members</div>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>Add members</div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: 'var(--muted)', lineHeight: 1 }}>×</button>
         </div>
 
@@ -242,110 +298,72 @@ function AddMembersModal({ teamId, onClose, onDone }) {
   );
 }
 
-// ─── Teams Tab ────────────────────────────────────────────────────────────────
+// ─── Your teams (side card) ───────────────────────────────────────────────────
 
-function TeamsTab() {
-  const { teams, refreshUser, user } = useAuth();
+function YourTeamsCard() {
+  const { teams, activeTeamId, switchTeam, refreshUser, user } = useAuth();
+  const confirm = useConfirm();
+  const { openSample, busy, error } = useTeamStart();
   const [showModal, setShowModal] = useState(false);
-  const [expandedTeamId, setExpandedTeamId] = useState(null);
   const [message, setMessage] = useState(null);
+  const hasSample = teams.some((t) => (t.name || '').startsWith('Sample: Aquaverde'));
+
+  // Leaving works on a team that is not the open one (as before) and that
+  // you do not own; switch first to leave the open one.
+  const leave = async (t) => {
+    const ok = await confirm({
+      title: `Leave ${t.name}?`,
+      message: 'You will be removed from this team. This cannot be undone.',
+      confirmLabel: 'Leave team',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/api/teams/${t.id}/members/${user.id}`);
+      await refreshUser();
+    } catch (err) {
+      setMessage(formatApiError(err));
+    }
+  };
 
   const handleCreated = async (inviteError) => {
     setShowModal(false);
     await refreshUser();
-    setMessage(inviteError
-      ? { type: 'error', text: `Team created, but some invites failed: ${inviteError}` }
-      : { type: 'success', text: 'Team created.' }
-    );
-  };
-
-  const toggleExpand = (teamId) => setExpandedTeamId(prev => prev === teamId ? null : teamId);
-
-  const formatDate = (iso) => {
-    if (!iso) return '—';
-    return new Date(iso).toLocaleDateString();
+    setMessage(inviteError ? `Team created, but some invites failed: ${inviteError}` : null);
   };
 
   return (
-    <>
+    <aside className="jteam-side">
       {showModal && <CreateTeamModal onClose={() => setShowModal(false)} onCreated={handleCreated} />}
-
-      {message && (
-        <div style={{
-          padding: '10px 16px', borderRadius: 8, marginBottom: 16, fontSize: 12,
-          background: message.type === 'success' ? 'var(--accent-dim)' : 'var(--accent2-dim)',
-          color: message.type === 'success' ? 'var(--accent)' : 'var(--accent2)',
-          border: `1px solid ${message.type === 'success' ? 'var(--success-bg-strong)' : 'var(--danger-bg-strong)'}`,
-          display: 'flex', justifyContent: 'space-between',
-        }}>
-          {message.text}
-          <button onClick={() => setMessage(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontWeight: 700 }}>×</button>
-        </div>
-      )}
-
       <div className="ca-card">
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14, paddingBottom: 14, borderBottom: '1px solid var(--border)' }}>
-          <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => setShowModal(true)}>
-            + Create Team
-          </button>
+        <div className="ca-card-title">Teams</div>
+        <ul className="jteam-list">
+          {teams.map((t) => (
+            <li key={t.id} className="jteam-li">
+              <span className="jteam-li-name" title={t.name}>{t.name}</span>
+              <RoleBadge role={t.role} />
+              {t.id === activeTeamId
+                ? <span className="jteam-li-cur">Open</span>
+                : <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => switchTeam(t.id)}>Switch</button>}
+              {t.id !== activeTeamId && t.role !== 'owner' && (
+                <button type="button" className="jg-x" title={`Leave ${t.name}`} aria-label={`Leave ${t.name}`} onClick={() => leave(t)}>×</button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="jteam-side-actions">
+          <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setShowModal(true)}>+ New team</button>
+          {!hasSample && (
+            <button type="button" className="ca-btn ca-btn-ghost ca-btn-sm" disabled={!!busy} onClick={openSample}>
+              {busy ? 'Setting up Aquaverde…' : 'Open a sample company'}
+            </button>
+          )}
         </div>
-
-        <div className="ca-scroll-x">
-          <table className="ca-table">
-            <thead>
-              <tr>
-                <th>Team</th>
-                <th>Your Role</th>
-                <th>Created</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {teams.length === 0 ? (
-                <tr>
-                  <td colSpan={4} style={{ textAlign: 'center', padding: 36, color: 'var(--muted)', fontSize: 12 }}>
-                    No teams yet. Create one above.
-                  </td>
-                </tr>
-              ) : teams.map(t => (
-                <Fragment key={t.id}>
-                  <tr style={{ background: expandedTeamId === t.id ? 'var(--surface2)' : undefined }}>
-                    <td style={{ fontWeight: 500, fontSize: 13 }}>{t.name}</td>
-                    <td><RoleBadge role={t.role} /></td>
-                    <td style={{ fontSize: 11, color: 'var(--muted)' }}>{formatDate(t.created_at)}</td>
-                    <td>
-                      <button
-                        className={`ca-btn ca-btn-sm ${expandedTeamId === t.id ? 'ca-btn-primary' : 'ca-btn-ghost'}`}
-                        onClick={() => toggleExpand(t.id)}
-                      >
-                        {expandedTeamId === t.id ? 'Close' : 'Manage'}
-                      </button>
-                    </td>
-                  </tr>
-                  {expandedTeamId === t.id && (
-                    <tr>
-                      <td colSpan={4} style={{ padding: 0, background: 'var(--surface2)', borderBottom: '2px solid var(--border)' }}>
-                        <TeamManagePanel
-                          teamId={t.id}
-                          teamName={t.name}
-                          userRole={t.role}
-                          currentUserId={user?.id}
-                          onRefresh={refreshUser}
-                          onClose={() => setExpandedTeamId(null)}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {(message || error) && <p style={{ fontSize: 11, color: 'var(--accent2)', margin: '10px 0 0' }}>{message || error}</p>}
       </div>
-    </>
+    </aside>
   );
 }
-
 // ─── Team Manage Panel ────────────────────────────────────────────────────────
 
 function TeamManagePanel({ teamId, teamName, userRole, currentUserId, onRefresh, onClose }) {
@@ -419,7 +437,7 @@ function TeamManagePanel({ teamId, teamName, userRole, currentUserId, onRefresh,
     const ok = await confirm({
       title: `Leave ${teamName}?`,
       message: 'You will be removed from this team. This cannot be undone.',
-      confirmLabel: 'Leave Team',
+      confirmLabel: 'Leave team',
       danger: true,
     });
     if (!ok) return;
@@ -487,22 +505,24 @@ function TeamManagePanel({ teamId, teamName, userRole, currentUserId, onRefresh,
           {!isOwner && teamId !== activeTeamId && (
             <button className="ca-btn ca-btn-ghost ca-btn-sm"
               style={{ color: 'var(--accent2)', borderColor: 'var(--accent2)', fontSize: 11 }}
-              onClick={handleLeave}>Leave Team</button>
+              onClick={handleLeave}>Leave team</button>
           )}
           {canManage && (
             <button className="ca-btn ca-btn-primary ca-btn-sm" onClick={() => setShowAddModal(true)}>
-              + Add Members
+              + Add members
             </button>
           )}
         </div>
       </div>
 
+      {/* Its own scroll box: at phone width the table no longer widens the page. */}
+      <div className="ca-scroll-x ca-scroll-x--full">
       <table className="ca-table">
         <thead>
           <tr>
             <th>Member</th>
             <th>Roles</th>
-            <th>Added On</th>
+            <th>Added on</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -580,11 +600,12 @@ function TeamManagePanel({ teamId, teamName, userRole, currentUserId, onRefresh,
           })}
         </tbody>
       </table>
+      </div>
 
       {canManage && (
         <div style={{ marginTop: 20 }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)', marginBottom: 8, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-            Pending Invites
+            Pending invites
             {pendingInvites.length > 0 && (
               <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 400, color: 'var(--muted)' }}>
                 {pendingInvites.length} waiting
@@ -683,7 +704,7 @@ function RequestsTab() {
     const ok = await confirm({
       title: `Join ${invite.team_name}?`,
       message: `You'll be added as ${invite.role}. You can leave the team at any time.`,
-      confirmLabel: 'Accept Invite',
+      confirmLabel: 'Accept invite',
     });
     if (!ok) return;
     setActing(invite.id);
@@ -735,7 +756,7 @@ function RequestsTab() {
         <div className="ca-card" style={{ textAlign: 'center', padding: 40 }}>
           <div style={{ fontSize: 26, marginBottom: 10 }}>✉</div>
           <div style={{ fontWeight: 600, color: 'var(--text)', marginBottom: 4 }}>No pending invitations</div>
-          <div style={{ color: 'var(--muted)', fontSize: 13 }}>When someone invites you to a team, it will appear here.</div>
+          <div style={{ color: 'var(--muted)', fontSize: 13 }}>Invitations to a team appear here.</div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1108,7 +1129,7 @@ function ActivityTab() {
             <div style={{ display: 'flex', alignItems: 'flex-end' }}>
               <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => {
                 setSearch(''); setSearchInput(''); setEventType(''); setEntityType('');
-              }}>Clear All</button>
+              }}>Clear all</button>
             </div>
           )}
         </div>
@@ -1168,7 +1189,7 @@ function ActivityTab() {
           {hasMore && (
             <div style={{ textAlign: 'center', marginTop: 12 }}>
               <button className="ca-btn ca-btn-ghost" onClick={loadMore} disabled={loading}>
-                {loading ? 'Loading…' : 'Load More'}
+                {loading ? 'Loading…' : 'Load more'}
               </button>
             </div>
           )}
@@ -1195,13 +1216,13 @@ function SettingsTab() {
           <button
             className={`ca-btn ca-btn-sm ${settingsSection === 'roles' ? 'ca-btn-primary' : 'ca-btn-ghost'}`}
             onClick={() => setSettingsSection('roles')}
-          >Role Settings</button>
+          >Role settings</button>
         )}
         {canManageRoles && (
           <button
             className={`ca-btn ca-btn-sm ${settingsSection === 'credentials' ? 'ca-btn-primary' : 'ca-btn-ghost'}`}
             onClick={() => setSettingsSection('credentials')}
-          >Provider Credentials</button>
+          >Provider credentials</button>
         )}
       </div>
 
@@ -1369,7 +1390,7 @@ function RoleSettingsSection({ teamId, userRole }) {
 
         {showNewRole ? (
           <div style={{ padding: '16px', background: 'var(--surface2)', borderRadius: 8, borderLeft: '3px solid var(--accent)' }}>
-            <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 12 }}>New Role</div>
+            <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 12 }}>New role</div>
             <RoleForm
               roleId={null}
               teamId={teamId}
@@ -1380,18 +1401,18 @@ function RoleSettingsSection({ teamId, userRole }) {
             />
           </div>
         ) : (
-          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setShowNewRole(true)}>+ New Role</button>
+          <button className="ca-btn ca-btn-ghost ca-btn-sm" onClick={() => setShowNewRole(true)}>+ New role</button>
         )}
       </div>
 
       <div className="ca-card">
-        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 14 }}>Member Role Assignments</div>
+        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 14 }}>Member roles</div>
         <table className="ca-table">
           <thead>
             <tr>
               <th>Member</th>
               <th className="center">Membership Role</th>
-              <th>Custom Roles</th>
+              <th>Custom roles</th>
               <th className="center">Assign Role</th>
             </tr>
           </thead>

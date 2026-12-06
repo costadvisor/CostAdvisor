@@ -1,0 +1,6 @@
+/* Welcome and the guided start: the page title at the app's normal page
+ * size (journeys.css sets a 40px display title). Theme tokens only. */
+.jw-page .wl-title, .jo-page .wl-title { font-size: 30px; letter-spacing: -0.4px; line-height: 1.15; }
+@media (max-width: 900px) {
+  .jw-page .wl-title, .jo-page .wl-title { font-size: 24px; }
+}

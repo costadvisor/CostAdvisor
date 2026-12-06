@@ -60,12 +60,26 @@ def _weight_pct(driver, total_cost: float | None) -> float | None:
     return round(driver.component_cost / total_cost * 100, 1)
 
 
-def check_claim(claim, drivers, should_cost: float | None) -> CheckedClaim:
+def check_claim(claim, drivers, should_cost: float | None, *,
+                window_label: str | None = None,
+                since_pct: dict | None = None,
+                base_label: str | None = None) -> CheckedClaim:
     """One claim against the brief's own drivers.
 
     `drivers` are `BriefDriver`s straight off `calculate_brief` — the same
     numbers the brief shows, never recomputed here, so the script and the brief
     cannot disagree.
+
+    Journeys build (audit D-11): a supplier argues about a window, usually the
+    recent year, not about the formula's base quarter. The caller may pass
+    drivers whose `index_change_pct` is the move over the window the buyer
+    picked (from the price-change analyzer), name it in `window_label`, and
+    give the since-base move per cost line in `since_pct` so the note states
+    both. Without them the check reads since the base quarter, as before.
+
+    A claim with no number is read as "it went up": a supplier raising a price
+    cites costs that rose, so an input that fell is a contradiction, not a
+    match.
     """
     claimed = float(claim.claimed_change_pct) if claim.claimed_change_pct is not None else None
     total = sum(d.component_cost for d in drivers if d.component_cost is not None) or should_cost
@@ -98,22 +112,29 @@ def check_claim(claim, drivers, should_cost: float | None) -> CheckedClaim:
     actual = float(driver.index_change_pct)
     weight = _weight_pct(driver, total)
     share = f" At {weight}% of the recipe" if weight is not None else " At its weight in the recipe"
+    name = driver.index_name or driver.component_label
+    over = f" over {window_label}" if window_label else ""
+    since = (since_pct or {}).get(driver.component_label)
+    also = (f" ({since:+.1f}% since {base_label})"
+            if window_label and since is not None and base_label else "")
+    # No number given: read as a claimed rise (see the docstring).
+    direction = claimed if claimed is not None else 1.0
 
     if abs(actual) < FLAT_PCT:
         verdict = "no_movement"
-        note = (f"{driver.index_name or driver.component_label} is flat over this window "
-                f"({actual:+.1f}%). There is nothing here to pass on.")
-    elif claimed is not None and actual * claimed < 0:
+        note = (f"{name} is flat{over or ' over this window'} "
+                f"({actual:+.1f}%){also}. There is nothing here to pass on.")
+    elif actual * direction < 0:
         verdict = "contradicted"
-        note = (f"{driver.index_name or driver.component_label} moved {actual:+.1f}%, the opposite direction. "
+        note = (f"{name} moved {actual:+.1f}%{over}{also}, the opposite direction. "
                 "This argues the price down, not up.")
     elif claimed is not None and abs(claimed) - abs(actual) > CLAIM_TOLERANCE_PCT:
         verdict = "overstated"
-        note = (f"Our reading of {driver.index_name or driver.component_label} is {actual:+.1f}%, "
+        note = (f"Our reading of {name} is {actual:+.1f}%{over}{also}, "
                 f"not {claimed:+.1f}%.{share} that is already inside the should-cost.")
     else:
         verdict = "already_priced"
-        note = (f"{driver.index_name or driver.component_label} moved {actual:+.1f}%, which matches."
+        note = (f"{name} moved {actual:+.1f}%{over}{also}, which matches."
                 f"{share} it is already carried in the should-cost — worth conceding out loud, because "
                 "it costs nothing and buys credibility on the rest.")
 
@@ -153,6 +174,17 @@ def build_script(brief, checked: list[CheckedClaim]) -> list[str]:
         opening += (f" Your current price is {_money(brief.current_actual_price, cur, unit)}, "
                     f"{_money(abs(brief.gap), cur, unit, scale=brief.current_should_cost)} {direction} that.")
     lines.append(opening)
+
+    # The rise itself, over the year before the as-of quarter: their own price
+    # a year ago carried forward by what its costs did. Engine numbers only.
+    then, fair = getattr(brief, "price_then", None), getattr(brief, "fair_price_now", None)
+    p_chg, sc_chg = getattr(brief, "price_change_pct", None), getattr(brief, "should_cost_change_pct", None)
+    if then and fair and p_chg is not None and sc_chg is not None and p_chg > sc_chg:
+        lines.append(
+            f"In {brief.rise_from_label} you charged {_money(then, cur, unit)}. Since then your price has moved "
+            f"{p_chg:+.1f}% while the costs behind it moved {sc_chg:+.1f}%. Carried forward by its costs, "
+            f"that price is {_money(fair, cur, unit)} today."
+        )
 
     for c in checked:
         if not c.include_in_script:

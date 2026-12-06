@@ -1,0 +1,36 @@
+/* Setup progress line on the homes (GettingStarted). Theme tokens only. */
+.hs-setup {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 3px solid var(--jc, var(--accent));
+  border-radius: 8px; padding: 8px 10px 8px 14px; margin: 0 0 16px;
+  font-size: 12.5px; color: var(--text-secondary);
+}
+.hs-setup-label { font-weight: 700; color: var(--text); }
+.hs-setup-count { font-variant-numeric: tabular-nums; }
+.hs-setup-bar { width: 80px; height: 4px; border-radius: 2px; background: var(--surface2); overflow: hidden; }
+.hs-setup-bar > span { display: block; height: 100%; background: var(--jc, var(--accent)); border-radius: 2px; }
+.hs-setup-next { color: var(--text); min-width: 0; }
+.hs-setup-spacer { flex: 1 1 auto; }
+.hs-x {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 16px; line-height: 1; padding: 4px 6px; border-radius: 4px;
+}
+.hs-x:hover { color: var(--text); background: var(--surface2); }
+.hs-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* No team yet (price and category journeys). */
+.hs-team {
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 3px solid var(--jc, var(--accent));
+  border-radius: 8px; padding: 14px 16px; margin: 0 0 16px;
+}
+.hs-team-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.hs-team-title { font-size: 14px; font-weight: 700; color: var(--text); margin: 0 0 2px; }
+.hs-team-sub { font-size: 12.5px; color: var(--text-secondary); margin: 0; }
+
+@media (max-width: 560px) {
+  .hs-setup-bar { width: 56px; }
+  .hs-setup-next { flex-basis: 100%; order: 5; }
+  .hs-setup-spacer { display: none; }
+}

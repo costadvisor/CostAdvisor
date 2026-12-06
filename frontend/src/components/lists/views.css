@@ -1,0 +1,115 @@
+/* Portfolio's Overview and the Monitor and Forecast views (consolidation,
+ * Nov 2026; restore round). Theme tokens only. */
+
+.jlv-tabs { margin: 4px 0 18px; }
+.jlv { display: flex; flex-direction: column; gap: 22px; }
+.jlv-section { min-width: 0; }
+.jlv-boxed { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 18px 14px; }
+.jlv-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.jlv-h2 { font: 700 17px/1.2 var(--font-display); color: var(--text); margin: 0 0 4px; letter-spacing: -0.2px;
+  display: flex; align-items: baseline; gap: 8px; }
+.jlv-count { font: 600 11px/1 'JetBrains Mono', monospace; color: var(--muted); }
+.jlv-lede { font-size: 12px; color: var(--text-secondary); line-height: 1.6; margin: 2px 0 12px; max-width: 760px; }
+.jlv-lede b { color: var(--text); font-weight: 600; }
+.jlv-note { font-size: 11px; color: var(--muted); line-height: 1.6; margin: 10px 0 0; }
+.jlv-muted { font-size: 12px; color: var(--muted); padding: 14px 0; }
+.jlv-muted-inline { font-size: 11px; color: var(--muted); }
+.jlv-error { font-size: 12px; color: var(--accent2); padding: 14px 0; }
+.jlv-warn { color: var(--accent3); }
+.jlv-link { color: var(--accent4); text-decoration: none; font-weight: 600; }
+.jlv-link:hover { text-decoration: underline; }
+
+.jlv-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.jlv-card-note { font-size: 11px; color: var(--muted); line-height: 1.5; flex: 1 1 260px; }
+.jlv-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Index outlook cards */
+.jlv-ix-grid { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.jlv-ix { flex: 1 1 190px; min-width: 170px; display: flex; flex-direction: column; gap: 4px; text-align: left;
+  padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+  color: inherit; font: inherit; cursor: pointer; }
+.jlv-ix:hover, .jlv-ix.on { border-color: var(--accent); }
+.jlv-ix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jlv-ix-name { font-size: 12px; color: var(--text-secondary); }
+.jlv-ix-sub { font-size: 10px; color: var(--muted); }
+.jlv-ix-val { font: 700 17px/1.2 'JetBrains Mono', monospace; color: var(--text); margin-top: 4px; }
+.jlv-ix-status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.jlv-ix-delta { font: 600 12px/1 'JetBrains Mono', monospace; color: var(--muted); }
+.jlv-ix-delta.up { color: var(--accent2); }
+.jlv-ix-delta.down { color: var(--accent); }
+.jlv-ix-stale { font-size: 10px; color: var(--accent3); }
+
+/* Prices awaited */
+.jlv-awaited { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.jlv-awaited li { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; font-size: 12px; }
+
+/* Monitor's reason under a line within threshold. */
+.jl-line-note { white-space: normal; max-width: 340px; font-size: 10.5px; line-height: 1.45; margin-top: 3px; }
+
+/* A positioned scroll box, so screen-reader text placed absolutely inside a
+ * wide table stays inside it instead of widening the page. */
+.jlv-contain { position: relative; }
+
+
+/* The money footnote under the list: the two figures, defined. */
+.jlv-defs { font-size: 11px; color: var(--muted); line-height: 1.65; margin: 14px 0 0; max-width: 820px; }
+.jlv-defs b { color: var(--text-secondary); font-weight: 600; }
+
+/* Section head with one action on the right. */
+.jlv-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.jlv-filters { margin: 0; }
+.jlv-chart { margin: 4px 0 14px; }
+.jlv-mono { font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; }
+.jlv-cell-sub { display: block; font-size: 10px; color: var(--muted); }
+.jlv-vs-table td { vertical-align: top; }
+
+/* Portfolio Overview: headline figures, then four charts, then the list. */
+.jlo { display: flex; flex-direction: column; gap: 14px; margin-bottom: 22px; }
+.jlo-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.jlo-kpi { background: var(--surface); }
+.jlo-kpi-sub { font-size: 11px; color: var(--muted); line-height: 1.45; }
+.jlo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.jlo-card { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.jlo-h { font: 700 14px/1.3 var(--font-display); color: var(--text); margin: 0; }
+.jlo-note { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 0; }
+.jlo-donut { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.jlo-legend { list-style: none; margin: 0; padding: 0; flex: 1 1 200px; min-width: 0;
+  display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; }
+.jlo-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 36px; align-items: center; gap: 8px; }
+.jlo-swatch { width: 10px; height: 10px; border-radius: 2px; }
+.jlo-legend-lbl { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jlo-legend-val { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.jlo-legend-pct { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.jlo-list-h { margin: 6px 0 10px; }
+.jlo-more { font-size: 12px; color: var(--muted); margin: -2px 0 0; }
+.jlo-layout { gap: 4px; }
+
+/* Evolution and Brief beside a line's next step (staging's row buttons). */
+.jl-rowlinks { display: inline-flex; gap: 10px; margin-left: 10px; font-size: 11px; white-space: nowrap; vertical-align: middle; }
+.jl-rowlinks a { color: var(--accent4); text-decoration: none; font-weight: 600; }
+.jl-rowlinks a:hover { text-decoration: underline; }
+.jl-gap .ui-meter { margin-top: 3px; }
+
+@media (max-width: 900px) {
+  .jlo-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  .jlv-pair { grid-template-columns: 1fr; }
+  .jlo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .jlo-kpi { padding: 12px; }
+  .jlo-card .ix-hbars, .jlv-chart .ix-hbars { --ix-hbar-label: 120px !important; }
+  /* Index outlook cards two to a row, so the chart is not ten cards down. */
+  .jlv-ix { flex: 1 1 calc(50% - 10px); min-width: 0; padding: 10px; }
+  .jlv-ix-val { font-size: 15px; }
+  .jlv-boxed { padding: 14px 14px 10px; }
+  .jl-line-note { max-width: 220px; }
+}
+
+/* Monitor: the supply lines under each moved index (top three by effect). */
+.jlv-moved-lines { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.jlv-moved-lines caption { caption-side: top; text-align: left; margin: 0 0 6px; }
+.jlv-moved-lines th { text-align: left; font-weight: 600; color: var(--text); padding: 4px 8px 4px 0; width: 34%; vertical-align: top; }
+.jlv-moved-lines td { padding: 4px 8px 4px 0; color: var(--text-secondary); border-top: 1px solid var(--border); }
+.jlv-moved-lines th:empty + td, .jlv-moved-lines th:empty ~ td { border-top-color: transparent; }
+.jlv-moved-lines td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
