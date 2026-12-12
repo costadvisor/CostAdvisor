@@ -4,6 +4,7 @@ import { useAuth } from '../AuthContext';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { RunsView, SourcesView } from './NewsSweepViews';
+import { QueueView, RejectionSummary } from './NewsQueueView';
 
 /**
  * News search profiles (Wave 4, SCRUM-213 / NEWS-1) — a Curation tab.
@@ -474,6 +475,7 @@ function ProfileEditor({ familyId, onBack }) {
           {!isOverride && current.owner_editor_name && <span style={{ color: 'var(--muted)' }}>· owner {current.owner_editor_name}</span>}
         </div>
       )}
+      {!isOverride && current && <RejectionSummary familyId={familyId} />}
       {isOverride && (
         <div className="ca-card" style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 12 }}>
           Overriding <b>{lineName}</b>. Only store what differs: lists are <b>added</b> to the family&apos;s,
@@ -612,6 +614,7 @@ function ProfileEditor({ familyId, onBack }) {
 
 const VIEWS = [
   ['profiles', 'Profiles'],
+  ['queue', 'Queue'],
   ['runs', 'Runs'],
   ['sources', 'Sources'],
 ];
@@ -627,6 +630,7 @@ export default function NewsProfilesTab() {
         ))}
       </div>
       {view === 'profiles' && <ProfilesView />}
+      {view === 'queue' && <QueueView />}
       {view === 'runs' && <RunsView />}
       {view === 'sources' && <SourcesView />}
     </>

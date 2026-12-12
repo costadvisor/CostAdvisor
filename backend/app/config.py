@@ -101,6 +101,12 @@ class Settings(BaseSettings):
     anthropic_timeout: int = 180
     # Model for search + profile drafting (needs judgement and web search).
     anthropic_model: str = "claude-sonnet-5-5"
+    # Model for sorting and tagging news items (SCRUM-215): one short call per
+    # item, a judgement Haiku handles at a fraction of Sonnet's price. Compare
+    # them on real items with scripts/compare_news_sorting.py before switching.
+    anthropic_sort_model: str = "claude-haiku-5-5"
+    # Items sorted per sweep at most; the rest wait (unsorted) for the next run.
+    news_sort_max_items_per_run: int = 500
     # A profile test run is capped so an editor's click can't run up a bill.
     news_test_run_max_searches: int = 5
     # Seconds a test run may take in total: under the ~100s proxy cutoff in front
@@ -114,9 +120,11 @@ class Settings(BaseSettings):
     # Monthly news sweep (SCRUM-214). Off unless an environment switches it on,
     # so the schedule never spends money somewhere nobody asked it to.
     news_sweep_enabled: bool = False
-    # A run stops cleanly once it has spent this much (USD). The epic budgets
-    # about $50 a month for news out of $500, so one run gets headroom, not more.
-    news_run_spend_cap_usd: float = 75.0
+    # A run stops cleanly once it has spent this much (USD). The Claude API
+    # budget is $250 a month; a normal monthly run costs a few dollars, so this
+    # is a ceiling, not an allowance. An environment can set it lower
+    # (NEWS_RUN_SPEND_CAP_USD) to keep more of the month's budget in reserve.
+    news_run_spend_cap_usd: float = 250.0
     # Web searches Claude may run per profile in a sweep (the test run uses fewer).
     news_sweep_searches_per_profile: int = 8
     # Sent with every feed request. SEC EDGAR asks for a contact email in it:

@@ -44,6 +44,7 @@ from app.models.search_profile import SearchProfile
 from app.services import anthropic_client as claude
 from app.services.news_feeds import FeedEntry, FeedError, fetch_feed, match_entries
 from app.services.news_search import load_brief_context, normalize_url, search_news
+from app.services.news_sort import sort_items, unsorted_items
 from app.services.search_profiles import get_effective_profile
 
 logger = logging.getLogger(__name__)
@@ -251,6 +252,10 @@ def execute_run(db: Session, run: NewsRun, *, today: date | None = None,
             run.details = [*run.details, detail]
             db.commit()
 
+        # SCRUM-215: sort what this run found, and anything earlier runs could
+        # not sort, for the families this run covers. Uses what is left of the cap.
+        sort_for_run(db, run, list(dict.fromkeys(t.family_id for t in targets)), http_client=http_client)
+
         if run.status == RUN_RUNNING:
             run.status = RUN_COMPLETED
     except Exception as e:  # noqa: BLE001 — the run log must say what happened
@@ -262,6 +267,44 @@ def execute_run(db: Session, run: NewsRun, *, today: date | None = None,
     run.finished_at = datetime.now(timezone.utc)
     db.commit()
     return run
+
+
+MAX_SORT_ERRORS_LOGGED = 5
+
+
+def sort_for_run(db: Session, run: NewsRun, family_ids: list[int], *, http_client=None) -> None:
+    """Sort the unsorted items of these families as part of a run (SCRUM-215)."""
+    if not family_ids:
+        return
+    items = unsorted_items(db, family_ids, limit=get_settings().news_sort_max_items_per_run)
+    if not items:
+        return
+    if not claude.is_configured():
+        run.errors = [*run.errors, {"label": "sorting", "message":
+                                    f"{len(items)} items left unsorted: ANTHROPIC_API_KEY is not set."}]
+        db.commit()
+        return
+    spend_left = max(0.0, run.spend_cap_usd - run.cost_usd)
+    summary = sort_items(db, items, spend_left=spend_left, http_client=http_client)
+    run = db.get(NewsRun, run.id)
+    run.items_sorted += summary.sorted
+    run.items_sort_failed += summary.failed
+    run.sort_cost_usd = round(run.sort_cost_usd + summary.usage.cost_usd, 6)
+    run.cost_usd = round(run.cost_usd + summary.usage.cost_usd, 6)
+    run.input_tokens += summary.usage.input_tokens
+    run.output_tokens += summary.usage.output_tokens
+    errors = list(run.errors) + summary.errors[:MAX_SORT_ERRORS_LOGGED]
+    if summary.failed > MAX_SORT_ERRORS_LOGGED:
+        errors.append({"label": "sorting", "message": (
+            f"{summary.failed} items could not be sorted in all; they stay unsorted "
+            f"and the next run tries them again.")})
+    if summary.skipped_for_budget:
+        run.status = RUN_STOPPED_AT_CAP
+        errors.append({"label": "sorting", "message": (
+            f"Stopped sorting at the ${run.spend_cap_usd:.2f} cap: {summary.skipped_for_budget} "
+            f"items stay unsorted for the next run.")})
+    run.errors = errors
+    db.commit()
 
 
 def run_sweep(db: Session, **kwargs) -> NewsRun:

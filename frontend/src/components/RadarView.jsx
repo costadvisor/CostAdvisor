@@ -752,6 +752,13 @@ function Signals({ teamId, onChanged }) {
               {signals.map(s => (
                 <tr key={s.id}>
                   <td title={s.body || undefined}>
+                    {s.severity && (
+                      <span className="ca-badge" title={`Severity: ${s.severity}`} style={{
+                        marginRight: 6, fontWeight: 600,
+                        background: s.severity === 'high' ? 'var(--danger-bg)' : s.severity === 'medium' ? 'var(--warn-bg)' : 'var(--surface2)',
+                        color: s.severity === 'high' ? 'var(--accent2)' : s.severity === 'medium' ? 'var(--accent3)' : 'var(--text-secondary)',
+                      }}>{s.severity}</span>
+                    )}
                     {s.headline}
                     {s.source_url && (
                       <a href={s.source_url} target="_blank" rel="noopener noreferrer"
@@ -774,8 +781,9 @@ function Signals({ teamId, onChanged }) {
                   <td>
                     <span className="ca-badge" style={{
                       background: 'var(--surface2)', color: 'var(--text-secondary)', fontWeight: 500,
-                    }} title={s.team_id ? 'Entered by your team' : 'Platform-wide signal'}>
-                      {s.origin.replace(/_/g, ' ')}
+                    }} title={s.news_item_id ? 'From news accepted by an editor (monthly news search)'
+                      : s.team_id ? 'Entered by your team' : 'Platform-wide signal'}>
+                      {s.news_item_id ? 'news' : s.origin.replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td>

@@ -943,7 +943,7 @@ def _blocks(db: Session, subject_type: str, codes: list[str],
                   EditorialBlock.provenance, EditorialBlock.expires_at, EditorialBlock.is_stale,
                   EditorialBlockVersion.body_format, EditorialBlockVersion.body_text,
                   EditorialBlockVersion.body_json, EditorialBlockVersion.created_at,
-                  EditorialBlock.stale_reasons)
+                  EditorialBlock.stale_reasons, EditorialBlock.as_of_date)
          .join(EditorialBlockVersion, EditorialBlockVersion.id == EditorialBlock.current_version_id)
          .filter(EditorialBlock.team_id.is_(None), EditorialBlock.subject_type == subject_type,
                  EditorialBlock.subject_code.in_(codes),
@@ -955,7 +955,7 @@ def _blocks(db: Session, subject_type: str, codes: list[str],
     live = LiveText(db)
     live.prepare([(r.body_json, r.body_text) for r in rows])
     out: dict[str, dict[str, dict]] = defaultdict(dict)
-    for code, btype, region, prov, expires, stale, fmt, body_text, body_json, written, reasons in rows:
+    for code, btype, region, prov, expires, stale, fmt, body_text, body_json, written, reasons, as_of in rows:
         if region is not None and btype in out[code]:
             continue  # the wildcard (region NULL) row wins
         written_on = written.date() if written else None
@@ -964,6 +964,7 @@ def _blocks(db: Session, subject_type: str, codes: list[str],
                      else live.text(body_text, doc_as_of=written_on)),
             "provenance": prov, "expires_at": expires, "is_stale": bool(stale),
             "stale_note": reader_note(reasons),          # LIVE-5
+            "as_of": as_of,                               # SCRUM-216: news-dated developments
         }
     return out
 
@@ -1453,7 +1454,8 @@ def product_market(db: Session, cat: Catalogue, code: str, region: str | None = 
     if ce and isinstance(ce.get("body"), str) and ce["body"].strip():
         outlook = {"text": clean_current_events(ce["body"]), "format": "markdown", "region": None,
                    "expires_at": ce["expires_at"], "is_stale": ce["is_stale"],
-                   "stale_note": ce["stale_note"], "provenance": ce["provenance"]}
+                   "stale_note": ce["stale_note"], "provenance": ce["provenance"],
+                   "as_of": ce.get("as_of")}
     drivers = (blocks.get("macro_drivers") or {}).get("body")
 
     status, label = _review(combo)

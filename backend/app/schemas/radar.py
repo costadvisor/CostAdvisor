@@ -87,6 +87,7 @@ class SignalIn(BaseModel):
     as_of_date: date
     expires_at: date | None = None
     source_url: str | None = None
+    severity: str | None = None               # low / medium / high (optional)
     # Platform-scoped (visible to every team) requires super-admin; a team
     # analyst creates a team-scoped signal.
     platform: bool = False
@@ -106,6 +107,8 @@ class SignalOut(BaseModel):
     expires_at: date | None = None
     as_of_inferred: bool
     source_url: str | None = None
+    severity: str | None = None               # SCRUM-216: low / medium / high
+    news_item_id: uuid.UUID | None = None     # made from this accepted news item
     created_at: datetime
 
     model_config = {"from_attributes": True}

@@ -13,15 +13,17 @@
 Platform-only, no ``team_id``, no RLS — the ``search_profiles`` precedent: the
 sweep is a system task and the news feeds platform editorial content.
 
-``NewsItem.status`` starts ``unsorted``; sorting and tagging (SCRUM-215) and
-the editor queue (SCRUM-216) move it on.
+``NewsItem.status`` starts ``unsorted``. Sorting and tagging (SCRUM-215,
+``app.services.news_sort``) moves it to ``to_review`` or ``below_threshold``
+and tags it to product lines, producers and regions; the editor queue
+(SCRUM-216) moves ``to_review`` items to ``accepted`` or ``rejected``.
 """
 import uuid
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer,
-    String, Text, UniqueConstraint,
+    Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Index, Integer,
+    String, Table, Text, UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -40,6 +42,10 @@ RUN_FAILED = "failed"
 RUN_STATUSES = (RUN_RUNNING, RUN_COMPLETED, RUN_STOPPED_AT_CAP, RUN_FAILED)
 
 ITEM_UNSORTED = "unsorted"
+ITEM_TO_REVIEW = "to_review"
+ITEM_BELOW_THRESHOLD = "below_threshold"
+ITEM_ACCEPTED = "accepted"
+ITEM_REJECTED = "rejected"
 ITEM_STATUSES = ("unsorted", "to_review", "below_threshold", "accepted", "rejected")
 
 ORIGINS = ("web_search", "feed", "sec")
@@ -79,6 +85,11 @@ class NewsRun(Base):
     items_new: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     items_duplicate: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     items_dropped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # SCRUM-215: items sorted by this run (its own and earlier runs' leftovers),
+    # and items whose sorting failed (they stay unsorted for the next run).
+    items_sorted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    items_sort_failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sort_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -130,8 +141,68 @@ class NewsItem(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=ITEM_UNSORTED)
     found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
+    # ── SCRUM-215: sorting and tagging ──
+    relevance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    event_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sort_reason: Mapped[str | None] = mapped_column(Text, nullable=True)      # one line: why this score
+    sorted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sort_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sort_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sort_error: Mapped[str | None] = mapped_column(Text, nullable=True)       # last failure, if any
+    # Tags Claude gave that match nothing we know (e.g. a producer not in our
+    # producer list): kept so an editor can see them, never silently dropped.
+    unresolved_tags: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+
+    # ── SCRUM-216: the editor's decision ──
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reject_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What an accept did: the products whose recent developments it went into,
+    # and the market signal it made.
+    report_codes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    signal_id: Mapped[uuid.UUID | None] = mapped_column(
+        # use_alter: market_signals points back at news_items (news_item_id).
+        UUID(as_uuid=True), ForeignKey("market_signals.id", ondelete="SET NULL", use_alter=True),
+        nullable=True)
+
     family = relationship("ChemicalFamily")
     product_line = relationship("ProductLine")
+    reviewer = relationship("User")
+    tagged_lines = relationship("ProductLine", secondary="news_item_product_lines", lazy="selectin")
+    tagged_producers = relationship("Producer", secondary="news_item_producers", lazy="selectin")
+    tagged_regions = relationship("Region", secondary="news_item_regions", lazy="selectin")
+
+
+# SCRUM-215 tags: real foreign keys, so a tag always points at something that exists.
+news_item_product_lines = Table(
+    "news_item_product_lines", Base.metadata,
+    Column("item_id", UUID(as_uuid=True), ForeignKey("news_items.id", ondelete="CASCADE"), primary_key=True),
+    Column("product_line_id", Integer, ForeignKey("product_lines.id", ondelete="CASCADE"), primary_key=True),
+)
+news_item_producers = Table(
+    "news_item_producers", Base.metadata,
+    Column("item_id", UUID(as_uuid=True), ForeignKey("news_items.id", ondelete="CASCADE"), primary_key=True),
+    Column("producer_id", UUID(as_uuid=True), ForeignKey("producers.id", ondelete="CASCADE"), primary_key=True),
+)
+news_item_regions = Table(
+    "news_item_regions", Base.metadata,
+    Column("item_id", UUID(as_uuid=True), ForeignKey("news_items.id", ondelete="CASCADE"), primary_key=True),
+    Column("region_code", String(20), ForeignKey("regions.code", ondelete="CASCADE"), primary_key=True),
+)
+
+# SCRUM-216: why an editor rejected an item. Counted per profile so next
+# month's search can be tuned ("8 rejected as consumer content").
+REJECT_REASONS = {
+    "not_relevant": "Not relevant to this family",
+    "wrong_family": "Belongs to another family",
+    "duplicate": "Duplicate of another item",
+    "old_news": "Old news",
+    "consumer_content": "Consumer / retail content",
+    "unreliable_source": "Unreliable source",
+    "other": "Other",
+}
 
 
 class NewsFeed(Base):

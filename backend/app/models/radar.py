@@ -52,6 +52,9 @@ SIGNAL_ORIGINS = ("manual", "imported_editorial", "connector")
 SIGNAL_TYPES = (
     "supplier_announcement", "disruption", "policy", "capacity", "tariff", "technology", "other",
 )
+# How much a signal matters (SCRUM-216). Set for signals made from accepted
+# news (from its relevance); optional for manual ones.
+SIGNAL_SEVERITIES = ("low", "medium", "high")
 
 
 class NegotiationWindow(Base):
@@ -176,6 +179,10 @@ class MarketSignal(Base):
     as_of_inferred: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    severity: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # The accepted news item this signal was made from (origin 'connector').
+    news_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("news_items.id", ondelete="SET NULL"), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
